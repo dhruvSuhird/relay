@@ -35,6 +35,8 @@ spring:
       properties:
         request.timeout.ms: 5000
         default.api.timeout.ms: 5000
+        # The default, rebootstrap, retries in a tight loop while no broker answers.
+        metadata.recovery.strategy: none
   jpa:
     open-in-view: false
     hibernate:
@@ -50,7 +52,9 @@ management:
 
 logging:
   level:
+    org.apache.kafka: warn
     # These repeat for every retry or message while Kafka is down. OutboxRelay reports it once.
+    org.springframework.kafka.core.KafkaAdmin: "off"
     org.apache.kafka.clients.NetworkClient: error
     org.apache.kafka.clients.producer.internals.Sender: error
     org.springframework.kafka.support.LoggingProducerListener: "off"
