@@ -4,7 +4,7 @@ Plan written Dec 22, 2026.
 
 ## Overview
 
-We are building **Relay** (working name, rename freely), a multi-tenant webhook delivery platform in Java 21 and Spring Boot 3. Other apps send it events, and it delivers each one reliably to every subscriber, with retries, signing, rate limits and an AI diagnosis when an endpoint keeps failing. Target: about 8 weeks at 10–12 hours a week.
+We are building **Relay** (working name, rename freely), a multi-tenant webhook delivery platform in Java 21 and Spring Boot 4. Other apps send it events, and it delivers each one reliably to every subscriber, with retries, signing, rate limits and an AI diagnosis when an endpoint keeps failing. Target: about 8 weeks at 10–12 hours a week.
 
 **Why this project:** any product that sends webhooks (payments, e-commerce, SaaS, fleet) needs reliable event delivery, and it is harder to get right than it looks.
 
@@ -31,7 +31,7 @@ Everything is free and runs locally in Docker; nothing needs a paid account.
 
 | Layer | Choice | What it covers |
 | --- | --- | --- |
-| Language and framework | Java 21, Spring Boot 3 (Web, Data JPA, Validation, Actuator) | Modern Java: records, virtual threads |
+| Language and framework | Java 21, Spring Boot 4 (Web, Data JPA, Validation, Actuator) | Modern Java: records, virtual threads |
 | Build | Maven, with Spotless for formatting | Standard build setup |
 | Database | PostgreSQL 16, Flyway migrations, JSONB payloads | Schema design, query tuning |
 | Messaging | Apache Kafka in KRaft mode, spring-kafka | Event-driven design |
@@ -142,6 +142,7 @@ Eight milestones, about one a week. Each one ends with green tests, a merged pul
 1. **Foundation (week 1)**
    - Spring Boot skeleton, `docker-compose.yml`, Flyway, `CLAUDE.md`
    - Tenants, API keys (hashed), endpoint CRUD, global error handling
+   - Signing secrets encrypted with AES-GCM
    - Done when: `docker compose up` plus the app starts cleanly, and you can create a tenant and an endpoint with Postman using an API key
    - Learn: Flyway, why keys are hashed, Spring Security filter chain
 2. **Event intake (week 2)**
@@ -161,7 +162,7 @@ Eight milestones, about one a week. Each one ends with green tests, a merged pul
    - Learn: row locking, thundering herd, why jitter matters
 5. **Protection and security (week 5)**
    - Per-tenant rate limits (Redis), circuit breaker per endpoint
-   - RBAC roles, AES-GCM encrypted secrets, secret rotation
+   - RBAC roles, secret rotation, JWT for admins
    - Done when: one noisy tenant can’t slow the others; a viewer key gets 403 on writes; no secret is stored in plain text
    - Learn: token bucket, circuit breaker states, encryption vs hashing
 6. **Tests and CI (week 6)**

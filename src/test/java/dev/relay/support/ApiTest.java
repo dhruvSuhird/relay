@@ -1,0 +1,25 @@
+package dev.relay.support;
+
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+
+/**
+ * Runs the whole app against a real Postgres. Every test class shares one app and one database, so
+ * each test creates its own tenant instead of cleaning up.
+ */
+@Target(ElementType.TYPE)
+@Retention(RetentionPolicy.RUNTIME)
+@SpringBootTest(
+    properties = {
+      "relay.admin-key=" + Api.ADMIN_KEY,
+      "relay.encryption-key=" + Api.ENCRYPTION_KEY,
+      "relay.endpoints.allow-http=false"
+    })
+@AutoConfigureMockMvc
+@Import({PostgresTestConfiguration.class, Api.class})
+public @interface ApiTest {}

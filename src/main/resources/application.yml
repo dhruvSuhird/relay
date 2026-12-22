@@ -1,0 +1,31 @@
+spring:
+  application:
+    name: relay
+  config:
+    # Local runs read secrets from .env. Real environment variables win over it.
+    import: "optional:file:.env[.properties]"
+  datasource:
+    url: ${RELAY_DB_URL:jdbc:postgresql://localhost:5433/relay}
+    username: ${RELAY_DB_USER:relay}
+    password: ${RELAY_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 10
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+relay:
+  # The empty defaults fail validation at startup, so a missing key is never silent.
+  admin-key: ${RELAY_ADMIN_KEY:}
+  encryption-key: ${RELAY_ENCRYPTION_KEY:}
+  endpoints:
+    allow-http: ${RELAY_ALLOW_HTTP_ENDPOINTS:false}
