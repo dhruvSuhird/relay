@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.relay.support.Api;
 import dev.relay.support.ApiTest;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -16,6 +17,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.test.web.servlet.MockMvc;
 
 @ApiTest
 class EventApiTest {
@@ -27,6 +30,7 @@ class EventApiTest {
 
   @Autowired Api api;
   @Autowired JdbcTemplate jdbc;
+  @Autowired MockMvc mvc;
 
   private Api.Tenant tenant;
 
@@ -184,17 +188,29 @@ class EventApiTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"[]", "\"text\"", "1"})
-  void refusesAPayloadThatIsNotAnObject(String payload) {
+  @ValueSource(strings = {"[]", "\"text\"", "1", "{\"\\ud83d\": 1}"})
+  void refusesAPayloadThatIsNotAValidObject(String payload) {
     String body = "{\"type\": \"a\", \"payload\": " + payload + "}";
 
     assertThat(api.postEvent(tenant.key(), "order-42", body).status()).isEqualTo(400);
   }
 
-  /** Valid JSON, but Postgres can't hold a NUL character or a number this large. */
+  /**
+   * Valid JSON that would fail to store, be stored differently (half an emoji becomes "?"), or grow
+   * to gigabytes when read back.
+   */
   @ParameterizedTest
-  @ValueSource(strings = {"{\"a\": \"x\\u0000y\"}", "{\"a\": 1e200000}"})
-  void refusesAPayloadPostgresCannotStore(String payload) {
+  @ValueSource(
+      strings = {
+        "{\"a\": \"x\\u0000y\"}",
+        "{\"a\": \"x\\ud83d\"}",
+        "{\"\\u0000\": 1}",
+        "{\"a\": [{\"b\": \"\\ude00\"}]}",
+        "{\"a\": 1e200000}",
+        "{\"a\": 1e100000}",
+        "{\"a\": 1e-100000}"
+      })
+  void refusesAPayloadThatCouldNotBeDeliveredUnchanged(String payload) {
     String body = "{\"type\": \"a\", \"payload\": " + payload + "}";
 
     var response = api.postEvent(tenant.key(), "order-42", body);
@@ -213,6 +229,46 @@ class EventApiTest {
     assertThat(response.status()).isEqualTo(413);
     assertThat(response.raw().getContentType()).isEqualTo("application/problem+json");
     assertThat(api.postEvent(tenant.key(), "largest", largest).status()).isEqualTo(202);
+  }
+
+  /** A chunked request declares no length, so the limit is only noticed while reading the JSON. */
+  @Test
+  void refusesAChunkedBodyOver256Kilobytes() throws Exception {
+    String tooBig = body(256 * 1024 + 1);
+
+    var response =
+        mvc.perform(
+                context -> {
+                  var request =
+                      new MockHttpServletRequest(context, "POST", "/v1/events") {
+                        @Override
+                        public long getContentLengthLong() {
+                          return -1;
+                        }
+                      };
+                  request.addHeader("Authorization", "Bearer " + tenant.key());
+                  request.addHeader("Idempotency-Key", "chunked");
+                  request.setContentType("application/json");
+                  request.setContent(tooBig.getBytes(StandardCharsets.UTF_8));
+                  return request;
+                })
+            .andReturn()
+            .getResponse();
+
+    assertThat(response.getStatus()).isEqualTo(413);
+  }
+
+  @Test
+  void keepsEmojiAndOtherLanguages() {
+    api.postEvent(
+        tenant.key(),
+        "order-42",
+        "{\"type\": \"a\", \"payload\": {\"a\": \"\\ud83d\\ude00 \u0928\u092e\u0938\u094d\u0924\u0947\"}}");
+
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT payload->>'a' FROM events WHERE tenant_id = ?", String.class, tenant.id()))
+        .isEqualTo("\ud83d\ude00 \u0928\u092e\u0938\u094d\u0924\u0947");
   }
 
   private static String body(int bytes) {

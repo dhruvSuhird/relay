@@ -1,6 +1,9 @@
 package dev.relay.ingest;
 
 import dev.relay.ingest.OutboxPublisher.BatchResult;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -20,17 +23,26 @@ class OutboxRelay {
     this.publisher = publisher;
   }
 
+  /** Publishes until nothing is left, or until Kafka can't be reached. */
   void drain() {
+    Exception failure = null;
+    Set<UUID> skippedTenants = new HashSet<>();
     try {
       topic.ensureExists();
       BatchResult result;
       do {
-        result = publisher.publishBatch();
-      } while (result.mayHaveMore());
-      report(result.failure());
+        result = publisher.publishBatch(skippedTenants);
+        if (result.failure() != null) {
+          failure = result.failure();
+          skippedTenants.addAll(result.failedTenants());
+          // Stops here if all of Kafka is down. Otherwise the other tenants still get their turn.
+          topic.recheck();
+        }
+      } while (result.mayHaveMore() && !Thread.currentThread().isInterrupted());
     } catch (RuntimeException e) {
-      report(e);
+      failure = e;
     }
+    report(failure);
   }
 
   private void report(Exception failure) {

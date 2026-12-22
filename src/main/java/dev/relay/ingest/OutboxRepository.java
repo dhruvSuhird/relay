@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -35,16 +36,18 @@ class OutboxRepository {
         .single();
   }
 
-  List<OutboxRow> findUnpublished(int limit) {
+  /** Oldest first. The skipped tenants are the ones whose events just failed. */
+  List<OutboxRow> findUnpublished(int limit, Set<UUID> skippedTenants) {
     return jdbc.sql(
             """
             SELECT o.id AS outbox_id, e.id AS event_id, e.tenant_id, e.type, e.created_at
             FROM outbox o JOIN events e ON e.id = o.event_id
-            WHERE o.published_at IS NULL
+            WHERE o.published_at IS NULL AND e.tenant_id <> ALL (:skipped)
             ORDER BY o.id
             LIMIT :limit
             """)
         .param("limit", limit)
+        .param("skipped", skippedTenants.toArray(UUID[]::new))
         .query((row, n) ->
             new OutboxRow(
                 row.getLong("outbox_id"),

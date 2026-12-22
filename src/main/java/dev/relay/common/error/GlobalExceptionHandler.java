@@ -11,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
@@ -127,6 +128,22 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
       return handleExceptionInternal(e, invalidRequest(List.of(error)), headers, status, request);
     }
     return super.handleServletRequestBindingException(e, headers, status, request);
+  }
+
+  /** The size limit is hit while the JSON is being read, so it arrives wrapped in a read error. */
+  @Override
+  protected ResponseEntity<Object> handleHttpMessageNotReadable(
+      HttpMessageNotReadableException e,
+      HttpHeaders headers,
+      HttpStatusCode status,
+      WebRequest request) {
+    for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
+      if (cause instanceof PayloadTooLargeException tooLarge) {
+        return handleExceptionInternal(
+            e, handle(tooLarge), headers, HttpStatus.CONTENT_TOO_LARGE, request);
+      }
+    }
+    return super.handleHttpMessageNotReadable(e, headers, status, request);
   }
 
   private static String nameOf(MethodParameter parameter) {

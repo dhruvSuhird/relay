@@ -2,24 +2,34 @@ package dev.relay.ingest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import dev.relay.support.Api;
 import dev.relay.support.ApiTest;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.stream.IntStream;
+import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.TimeoutException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.KafkaAdmin;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.kafka.KafkaContainer;
@@ -41,6 +51,10 @@ class OutboxRelayApiTest {
   @Autowired ConsumerFactory<String, String> consumers;
   @Autowired KafkaContainer kafka;
   @Autowired PlatformTransactionManager transactions;
+  @Autowired KafkaAdmin kafkaAdmin;
+  @Autowired EventsTopic topic;
+  @Autowired OutboxRepository outbox;
+  @Autowired Clock clock;
 
   private Api.Tenant tenant;
 
@@ -116,7 +130,7 @@ class OutboxRelayApiTest {
 
     new TransactionTemplate(transactions)
         .executeWithoutResult(status -> {
-          assertThat(publisher.publishBatch().published()).isEqualTo(1);
+          assertThat(publisher.publishBatch(Set.of()).published()).isEqualTo(1);
           status.setRollbackOnly();
         });
     assertThat(unpublished(tenant)).isEqualTo(1);
@@ -147,6 +161,44 @@ class OutboxRelayApiTest {
 
     // Kafka may also have kept the attempt that timed out, so allow a repeat but nothing else.
     assertThat(eventIds(messagesFor(tenant))).isNotEmpty().containsOnly(eventIdOf(tenant));
+  }
+
+  @Test
+  void recreatesTheTopicIfItDisappears() throws Exception {
+    api.postEvent(tenant.key(), "first", ORDER);
+    relay.drain();
+    try (var admin = AdminClient.create(kafkaAdmin.getConfigurationProperties())) {
+      admin.deleteTopics(List.of(EventMessage.TOPIC)).all().get();
+    }
+
+    api.postEvent(tenant.key(), "second", ORDER);
+
+    await()
+        .atMost(Duration.ofSeconds(20))
+        .untilAsserted(() -> {
+          relay.drain();
+          assertThat(unpublished(tenant)).isZero();
+        });
+  }
+
+  /** As when one Kafka partition has no leader and the others are fine. */
+  @Test
+  @SuppressWarnings("unchecked")
+  void oneTenantsFailuresDoNotBlockTheOthers() {
+    addEvents(150);
+    var healthy = api.createTenant();
+    api.postEvent(healthy.key(), "order-42", ORDER);
+    KafkaTemplate<String, String> halfBroken = mock(KafkaTemplate.class);
+    when(halfBroken.send(anyString(), anyString(), anyString()))
+        .thenAnswer(call ->
+            tenant.id().toString().equals(call.getArgument(1))
+                ? CompletableFuture.failedFuture(new TimeoutException("no leader"))
+                : CompletableFuture.completedFuture(null));
+
+    new OutboxRelay(topic, new OutboxPublisher(outbox, halfBroken, json, clock)).drain();
+
+    assertThat(unpublished(healthy)).isZero();
+    assertThat(unpublished(tenant)).isEqualTo(150);
   }
 
   /** Adds events directly, in one go, and returns their IDs in outbox order. */

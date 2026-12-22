@@ -3,7 +3,10 @@ package dev.relay.ingest;
 import dev.relay.ingest.OutboxRepository.OutboxRow;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import org.springframework.kafka.KafkaException;
@@ -38,29 +41,36 @@ class OutboxPublisher {
 
   /**
    * @param published how many events Kafka confirmed
-   * @param failure why the rest of the batch is still waiting, or null
+   * @param failedTenants whose events are still waiting because a send failed
+   * @param failure the last error, or null
    */
-  record BatchResult(int published, Exception failure) {
+  record BatchResult(int published, Set<UUID> failedTenants, Exception failure) {
 
     boolean mayHaveMore() {
-      return failure == null && published == BATCH_SIZE;
+      return failure != null || published == BATCH_SIZE;
     }
   }
 
+  /**
+   * @param skippedTenants tenants to leave for later, so that their failing events don't hold up
+   *     everyone else's
+   */
   @Transactional
-  public BatchResult publishBatch() {
+  public BatchResult publishBatch(Set<UUID> skippedTenants) {
     if (!outbox.tryLock()) {
       // Another instance is publishing. Two at once would mix up the order of events.
-      return new BatchResult(0, null);
+      return new BatchResult(0, Set.of(), null);
     }
     Exception failure = null;
+    Set<UUID> failedTenants = new HashSet<>();
     List<PendingSend> sends = new ArrayList<>();
-    for (OutboxRow row : outbox.findUnpublished(BATCH_SIZE)) {
+    for (OutboxRow row : outbox.findUnpublished(BATCH_SIZE, skippedTenants)) {
       try {
-        sends.add(new PendingSend(row.id(), send(row.message())));
+        sends.add(new PendingSend(row, send(row.message())));
       } catch (KafkaException e) {
         // With Kafka unreachable, each send blocks before failing, so don't try the others.
         failure = e;
+        failedTenants.add(row.message().tenantId());
         break;
       }
     }
@@ -69,9 +79,10 @@ class OutboxPublisher {
       try {
         // Always ends: the producer's delivery.timeout.ms fails sends that take too long.
         send.result().get();
-        confirmed.add(send.outboxId());
+        confirmed.add(send.row().id());
       } catch (ExecutionException e) {
         failure = e;
+        failedTenants.add(send.row().message().tenantId());
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
         failure = e;
@@ -79,7 +90,7 @@ class OutboxPublisher {
       }
     }
     outbox.markPublished(confirmed, clock.instant());
-    return new BatchResult(confirmed.size(), failure);
+    return new BatchResult(confirmed.size(), failedTenants, failure);
   }
 
   /** The tenant ID is the key, so one tenant's events share a partition and stay in order. */
@@ -88,5 +99,5 @@ class OutboxPublisher {
         EventMessage.TOPIC, message.tenantId().toString(), json.writeValueAsString(message));
   }
 
-  private record PendingSend(long outboxId, CompletableFuture<?> result) {}
+  private record PendingSend(OutboxRow row, CompletableFuture<?> result) {}
 }
