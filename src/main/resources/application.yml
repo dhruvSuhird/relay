@@ -4,6 +4,13 @@ spring:
   config:
     # Local runs read secrets from .env. Real environment variables win over it.
     import: "optional:file:.env[.properties]"
+  jackson:
+    # Keep decimals exactly as sent. The defaults round long ones and turn 19.90 into 19.9.
+    deserialization:
+      use-big-decimal-for-floats: true
+    datatype:
+      json-node:
+        strip-trailing-bigdecimal-zeroes: false
   datasource:
     url: ${RELAY_DB_URL:jdbc:postgresql://localhost:5433/relay}
     username: ${RELAY_DB_USER:relay}

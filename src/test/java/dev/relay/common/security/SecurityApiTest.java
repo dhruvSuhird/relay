@@ -17,7 +17,14 @@ class SecurityApiTest {
   @Autowired Api api;
 
   @ParameterizedTest
-  @CsvSource({"/admin/tenants", "/v1/api-keys", "/v1/endpoints", "/actuator/env", "/nowhere"})
+  @CsvSource({
+    "/admin/tenants",
+    "/v1/api-keys",
+    "/v1/endpoints",
+    "/v1/events",
+    "/actuator/env",
+    "/nowhere"
+  })
   void rejectsRequestsWithoutAKey(String path) {
     var response = api.get(null, path);
 

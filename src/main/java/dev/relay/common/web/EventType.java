@@ -1,4 +1,4 @@
-package dev.relay.endpoint;
+package dev.relay.common.web;
 
 import jakarta.validation.Constraint;
 import jakarta.validation.Payload;
@@ -20,9 +20,9 @@ import java.lang.annotation.Target;
 @Pattern(regexp = "(?=.{1,100}$)[a-z0-9_]+(\\.[a-z0-9_]+)*")
 @ReportAsSingleViolation
 @Constraint(validatedBy = {})
-@Target(ElementType.TYPE_USE)
+@Target({ElementType.FIELD, ElementType.TYPE_USE})
 @Retention(RetentionPolicy.RUNTIME)
-@interface EventType {
+public @interface EventType {
 
   String message() default
       "must be lowercase words separated by dots, such as order.created, up to 100 characters";

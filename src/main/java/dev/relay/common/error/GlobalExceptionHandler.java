@@ -1,9 +1,11 @@
 package dev.relay.common.error;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -12,10 +14,16 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
+import org.springframework.validation.method.ParameterErrors;
+import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 /**
@@ -42,6 +50,16 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
   @ExceptionHandler
   ProblemDetail handle(InvalidFieldException e) {
     return invalidRequest(List.of(new InvalidField(e.field(), e.getMessage())));
+  }
+
+  @ExceptionHandler
+  ProblemDetail handle(UnprocessableException e) {
+    return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, e.getMessage());
+  }
+
+  @ExceptionHandler
+  ProblemDetail handle(PayloadTooLargeException e) {
+    return ProblemDetail.forStatusAndDetail(HttpStatus.CONTENT_TOO_LARGE, e.getMessage());
   }
 
   /** One answer for every kind of bad key, so callers can't learn which part was wrong. */
@@ -73,12 +91,54 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
       HttpHeaders headers,
       HttpStatusCode status,
       WebRequest request) {
-    List<InvalidField> errors =
-        e.getFieldErrors().stream()
-            .map(error -> new InvalidField(error.getField(), messageOf(error)))
-            .sorted(Comparator.comparing(InvalidField::field))
-            .toList();
+    return handleExceptionInternal(
+        e, invalidRequest(toInvalidFields(e.getFieldErrors())), headers, status, request);
+  }
+
+  /** Used instead of the method above when a controller method also has rules on a header. */
+  @Override
+  protected ResponseEntity<Object> handleHandlerMethodValidationException(
+      HandlerMethodValidationException e,
+      HttpHeaders headers,
+      HttpStatusCode status,
+      WebRequest request) {
+    List<InvalidField> errors = new ArrayList<>();
+    for (ParameterValidationResult result : e.getParameterValidationResults()) {
+      if (result instanceof ParameterErrors body) {
+        errors.addAll(toInvalidFields(body.getFieldErrors()));
+      } else {
+        String name = nameOf(result.getMethodParameter());
+        result
+            .getResolvableErrors()
+            .forEach(error -> errors.add(new InvalidField(name, error.getDefaultMessage())));
+      }
+    }
     return handleExceptionInternal(e, invalidRequest(errors), headers, status, request);
+  }
+
+  @Override
+  protected ResponseEntity<Object> handleServletRequestBindingException(
+      ServletRequestBindingException e,
+      HttpHeaders headers,
+      HttpStatusCode status,
+      WebRequest request) {
+    if (e instanceof MissingRequestHeaderException missing) {
+      var error = new InvalidField(missing.getHeaderName(), "header is required");
+      return handleExceptionInternal(e, invalidRequest(List.of(error)), headers, status, request);
+    }
+    return super.handleServletRequestBindingException(e, headers, status, request);
+  }
+
+  private static String nameOf(MethodParameter parameter) {
+    RequestHeader header = parameter.getParameterAnnotation(RequestHeader.class);
+    return header != null ? header.name() : parameter.getParameterName();
+  }
+
+  private static List<InvalidField> toInvalidFields(List<FieldError> errors) {
+    return errors.stream()
+        .map(error -> new InvalidField(error.getField(), messageOf(error)))
+        .sorted(Comparator.comparing(InvalidField::field))
+        .toList();
   }
 
   private static String messageOf(FieldError error) {

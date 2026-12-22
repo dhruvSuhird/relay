@@ -1,5 +1,6 @@
 package dev.relay.endpoint;
 
+import dev.relay.common.web.EventType;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
