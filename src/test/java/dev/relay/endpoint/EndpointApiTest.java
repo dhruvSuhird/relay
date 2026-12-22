@@ -93,6 +93,14 @@ class EndpointApiTest {
   }
 
   @Test
+  void savesNothingWhenTheClientCannotReadTheResponse() {
+    var response = api.postAccepting("text/plain", tenant.key(), "/v1/endpoints", VALID);
+
+    assertThat(response.status()).isEqualTo(406);
+    assertThat(api.get(tenant.key(), "/v1/endpoints").size("/items")).isZero();
+  }
+
+  @Test
   void refusesUnreadableJson() {
     var response = api.post(tenant.key(), "/v1/endpoints", "{not json");
 

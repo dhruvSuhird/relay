@@ -36,6 +36,11 @@ public class Api {
     return send(HttpMethod.POST, key, path, body);
   }
 
+  /** For clients that ask for a response format other than JSON. */
+  public Response postAccepting(String accept, String key, String path, String body) {
+    return send(HttpMethod.POST, key, path, body, accept);
+  }
+
   public Response patch(String key, String path, String body) {
     return send(HttpMethod.PATCH, key, path, body);
   }
@@ -54,7 +59,12 @@ public class Api {
   }
 
   private Response send(HttpMethod method, String key, String path, String body) {
+    return send(method, key, path, body, MediaType.APPLICATION_JSON_VALUE);
+  }
+
+  private Response send(HttpMethod method, String key, String path, String body, String accept) {
     var request = MockMvcRequestBuilders.request(method, path);
+    request.header(HttpHeaders.ACCEPT, accept);
     if (key != null) {
       request.header(HttpHeaders.AUTHORIZATION, "Bearer " + key);
     }
@@ -65,7 +75,7 @@ public class Api {
       MockHttpServletResponse response = mvc.perform(request).andReturn().getResponse();
       String text = response.getContentAsString();
       return new Response(
-          response.getStatus(), text, text.isEmpty() ? null : json.readTree(text), response);
+          response.getStatus(), text, text.startsWith("{") ? json.readTree(text) : null, response);
     } catch (Exception e) {
       throw new AssertionError(method + " " + path + " threw instead of responding", e);
     }

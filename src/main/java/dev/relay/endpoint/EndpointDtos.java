@@ -73,5 +73,10 @@ final class EndpointDtos {
           endpoint.getUpdatedAt(),
           created.signingSecret());
     }
+
+    @Override
+    public String toString() {
+      return "CreatedEndpointResponse[id=" + id + "]";
+    }
   }
 }

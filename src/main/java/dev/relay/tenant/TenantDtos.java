@@ -61,5 +61,10 @@ final class TenantDtos {
           key.getCreatedAt(),
           created.plaintext());
     }
+
+    @Override
+    public String toString() {
+      return "CreatedApiKeyResponse[prefix=" + prefix + "]";
+    }
   }
 }

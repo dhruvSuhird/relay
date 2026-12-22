@@ -5,16 +5,19 @@ import jakarta.validation.Payload;
 import jakarta.validation.ReportAsSingleViolation;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Size;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-/** An event type name such as {@code order.created}. */
+/**
+ * An event type name such as {@code order.created}.
+ *
+ * <p>The length limit is part of the pattern so that it is checked first. The repeated group uses
+ * stack space for every segment, so a huge value would otherwise overflow the stack.
+ */
 @NotNull
-@Size(max = 100)
-@Pattern(regexp = "[a-z0-9_]+(\\.[a-z0-9_]+)*")
+@Pattern(regexp = "(?=.{1,100}$)[a-z0-9_]+(\\.[a-z0-9_]+)*")
 @ReportAsSingleViolation
 @Constraint(validatedBy = {})
 @Target(ElementType.TYPE_USE)

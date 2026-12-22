@@ -43,6 +43,17 @@ class ApiKeyApiTest {
   }
 
   @Test
+  void savesNothingWhenTheClientCannotReadTheResponse() {
+    var tenant = api.createTenant();
+
+    var response =
+        api.postAccepting("text/plain", tenant.key(), "/v1/api-keys", "{\"name\": \"CI\"}");
+
+    assertThat(response.status()).isEqualTo(406);
+    assertThat(activeKeys(tenant.id())).isEqualTo(1);
+  }
+
+  @Test
   void listsOwnKeysWithoutRevealingThem() {
     var tenant = api.createTenant();
     var other = api.createTenant();

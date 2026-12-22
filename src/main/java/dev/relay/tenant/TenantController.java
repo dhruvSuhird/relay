@@ -10,6 +10,7 @@ import dev.relay.tenant.TenantDtos.UpdateTenantRequest;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.UUID;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -20,7 +21,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/admin/tenants")
+// "produces" refuses other formats before anything is saved, not after.
+@RequestMapping(path = "/admin/tenants", produces = MediaType.APPLICATION_JSON_VALUE)
 class TenantController {
 
   private final TenantService tenants;

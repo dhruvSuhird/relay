@@ -45,6 +45,17 @@ class TenantApiTest {
   }
 
   @Test
+  void savesNothingWhenTheClientCannotReadTheResponse() {
+    int before = tenantCount();
+
+    var response =
+        api.postAccepting("text/plain", Api.ADMIN_KEY, "/admin/tenants", "{\"name\": \"Acme\"}");
+
+    assertThat(response.status()).isEqualTo(406);
+    assertThat(tenantCount()).isEqualTo(before);
+  }
+
+  @Test
   void listsNewestFirstInPages() {
     api.createTenant();
     var middle = api.createTenant();
@@ -60,7 +71,7 @@ class TenantApiTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"page=-1", "size=0", "size=101", "page=abc"})
+  @ValueSource(strings = {"page=-1", "page=30000000&size=100", "size=0", "size=101", "page=abc"})
   void refusesInvalidPaging(String query) {
     assertThat(api.get(Api.ADMIN_KEY, "/admin/tenants?" + query).status()).isEqualTo(400);
   }
@@ -110,5 +121,9 @@ class TenantApiTest {
   @Test
   void malformedIdIsABadRequest() {
     assertThat(api.get(Api.ADMIN_KEY, "/admin/tenants/123").status()).isEqualTo(400);
+  }
+
+  private int tenantCount() {
+    return api.get(Api.ADMIN_KEY, "/admin/tenants").body().at("/totalItems").asInt();
   }
 }
