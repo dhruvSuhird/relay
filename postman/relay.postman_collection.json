@@ -276,6 +276,101 @@
           }
         }
       ]
+    },
+    {
+      "name": "Events",
+      "item": [
+        {
+          "name": "Send event",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{apiKey}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "order-42"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/events",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"order.created\",\n  \"payload\": {\n    \"orderId\": 42\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Send the same event again",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{apiKey}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "order-42"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/events",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"order.created\",\n  \"payload\": {\n    \"orderId\": 42\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reuse the key for a different event (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{apiKey}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "order-42"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/events",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"order.created\",\n  \"payload\": {\n    \"orderId\": 43\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
     }
   ],
   "variable": [

@@ -1,4 +1,4 @@
-package dev.relay.endpoint;
+package dev.relay.common.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

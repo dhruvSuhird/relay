@@ -2,6 +2,7 @@ package dev.relay.support;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.boot.test.context.TestComponent;
 import org.springframework.http.HttpHeaders;
@@ -38,7 +39,12 @@ public class Api {
 
   /** For clients that ask for a response format other than JSON. */
   public Response postAccepting(String accept, String key, String path, String body) {
-    return send(HttpMethod.POST, key, path, body, accept);
+    return send(HttpMethod.POST, key, path, body, Map.of(HttpHeaders.ACCEPT, accept));
+  }
+
+  public Response postEvent(String key, String idempotencyKey, String body) {
+    return send(
+        HttpMethod.POST, key, "/v1/events", body, Map.of("Idempotency-Key", idempotencyKey));
   }
 
   public Response patch(String key, String path, String body) {
@@ -59,12 +65,13 @@ public class Api {
   }
 
   private Response send(HttpMethod method, String key, String path, String body) {
-    return send(method, key, path, body, MediaType.APPLICATION_JSON_VALUE);
+    return send(method, key, path, body, Map.of());
   }
 
-  private Response send(HttpMethod method, String key, String path, String body, String accept) {
+  private Response send(
+      HttpMethod method, String key, String path, String body, Map<String, String> headers) {
     var request = MockMvcRequestBuilders.request(method, path);
-    request.header(HttpHeaders.ACCEPT, accept);
+    headers.forEach(request::header);
     if (key != null) {
       request.header(HttpHeaders.AUTHORIZATION, "Bearer " + key);
     }

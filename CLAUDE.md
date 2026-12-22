@@ -2,7 +2,7 @@
 
 Multi-tenant webhook delivery platform. Other apps send events; Relay delivers each one to every subscriber with retries, signing and rate limits. The full plan is in `docs/PLAN.md`: read the section for the current milestone before starting work.
 
-**Current milestone: 1 (Foundation).** Update this line when a milestone starts. Don't build things that belong to a later milestone.
+**Current milestone: 2 (Event intake).** Update this line when a milestone starts. Don't build things that belong to a later milestone.
 
 ## Stack
 
@@ -46,7 +46,7 @@ Flyway migrations are in `src/main/resources/db/migration/`. Never edit a migrat
 ## Workflow
 
 - One feature branch per milestone (`milestone-N-name`), with small commits such as `feat: add idempotency to event intake`.
-- When the milestone's done-when is met, open a pull request with `gh`. Don't merge it: the owner reviews and merges, then tags `v0.N`.
+- When the milestone's done-when is met, open a pull request with `gh`. Claude merges it and tags `v0.N` once every check in the plan passes and the owner has approved.
 - Propose a plan and wait for approval before writing code for a milestone.
 - Claude writes the code and the notes in `docs/decisions/`; the owner reviews every diff. Explain each design decision briefly: what was chosen, why, and the trade-off.
 - The development machine has 8 GB of RAM. Start only the containers a task needs, and keep memory limits in `docker-compose.yml`.

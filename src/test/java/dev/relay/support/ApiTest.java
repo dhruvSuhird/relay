@@ -9,8 +9,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 
 /**
- * Runs the whole app against a real Postgres. Every test class shares one app and one database, so
- * each test creates its own tenant instead of cleaning up.
+ * Runs the whole app against a real Postgres and Kafka. Every test class shares one app and one
+ * database, so each test creates its own tenant instead of cleaning up.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
@@ -18,8 +18,14 @@ import org.springframework.context.annotation.Import;
     properties = {
       "relay.admin-key=" + Api.ADMIN_KEY,
       "relay.encryption-key=" + Api.ENCRYPTION_KEY,
-      "relay.endpoints.allow-http=false"
+      "relay.endpoints.allow-http=false",
+      // Tests publish when they choose to, not on a timer.
+      "relay.outbox.enabled=false",
+      // Give up quickly in the test that freezes Kafka.
+      "spring.kafka.producer.properties.max.block.ms=2000",
+      "spring.kafka.producer.properties.request.timeout.ms=2000",
+      "spring.kafka.producer.properties.delivery.timeout.ms=3000"
     })
 @AutoConfigureMockMvc
-@Import({PostgresTestConfiguration.class, Api.class})
+@Import({ContainersTestConfiguration.class, Api.class})
 public @interface ApiTest {}
