@@ -20,7 +20,11 @@ import org.springframework.context.annotation.Import;
       "relay.encryption-key=" + Api.ENCRYPTION_KEY,
       "relay.endpoints.allow-http=false",
       // Tests publish when they choose to, not on a timer.
-      "relay.outbox.enabled=false"
+      "relay.outbox.enabled=false",
+      // Give up quickly in the test that freezes Kafka.
+      "spring.kafka.producer.properties.max.block.ms=2000",
+      "spring.kafka.producer.properties.request.timeout.ms=2000",
+      "spring.kafka.producer.properties.delivery.timeout.ms=3000"
     })
 @AutoConfigureMockMvc
 @Import({ContainersTestConfiguration.class, Api.class})
