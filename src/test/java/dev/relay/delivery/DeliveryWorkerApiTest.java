@@ -7,7 +7,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.ok;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import dev.relay.support.Api;
@@ -54,7 +53,7 @@ class DeliveryWorkerApiTest {
   void recordsASuccess() {
     subscriber.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(201)));
 
-    worker.process(delivery);
+    process(delivery);
 
     var item = api.get(tenant.key(), "/v1/deliveries");
     assertThat(item.status()).isEqualTo(200);
@@ -75,7 +74,7 @@ class DeliveryWorkerApiTest {
   void recordsAFailureAndLeavesItForARetry() {
     subscriber.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(500).withBody("secret")));
 
-    worker.process(delivery);
+    process(delivery);
 
     assertThat(status()).isEqualTo("RETRY_SCHEDULED");
     assertThat(attempts().string("/items/0/statusCode")).isEqualTo("500");
@@ -88,7 +87,7 @@ class DeliveryWorkerApiTest {
     subscriber.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(500)));
     Instant before = Instant.now();
 
-    worker.process(delivery);
+    process(delivery);
 
     String next = api.get(tenant.key(), "/v1/deliveries").string("/items/0/nextRetryAt");
     assertThat(Duration.between(before, Instant.parse(next)))
@@ -102,7 +101,7 @@ class DeliveryWorkerApiTest {
     Set<Long> pauses = new HashSet<>();
     for (int i = 0; i < 5; i++) {
       UUID id = deliveries.add(tenant, endpoint);
-      worker.process(id);
+      process(id);
       pauses.add(
           jdbc.queryForObject(
               """
@@ -121,7 +120,7 @@ class DeliveryWorkerApiTest {
     subscriber.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(500)));
     deliveries.setAttempts(delivery, 9);
 
-    worker.process(delivery);
+    process(delivery);
 
     var item = api.get(tenant.key(), "/v1/deliveries");
     assertThat(item.string("/items/0/status")).isEqualTo("DEAD");
@@ -130,25 +129,11 @@ class DeliveryWorkerApiTest {
     assertThat(attempts().string("/items/0/attemptNumber")).isEqualTo("10");
   }
 
-  /** Otherwise a delivery that crashes Relay every time would be sent forever. */
-  @Test
-  void anAttemptLostWithItsWorkerCountsToo() {
-    subscriber.stubFor(any(anyUrl()).willReturn(ok()));
-    deliveries.setAttempts(delivery, 9);
-    claimedSecondsAgo(40);
-
-    worker.process(delivery);
-
-    subscriber.verify(0, anyRequestedFor(anyUrl()));
-    assertThat(status()).isEqualTo("DEAD");
-    assertThat(attempts().string("/items/0/error")).contains("unknown");
-  }
-
   @Test
   void recordsAnAttemptWithoutAnyAnswer() {
     subscriber.stubFor(any(anyUrl()).willReturn(ok().withFixedDelay(3000)));
 
-    worker.process(delivery);
+    process(delivery);
 
     assertThat(status()).isEqualTo("RETRY_SCHEDULED");
     assertThat(attempts().body().at("/items/0/statusCode").isNull()).isTrue();
@@ -159,8 +144,8 @@ class DeliveryWorkerApiTest {
   void sendsOnceWhenTheSameMessageArrivesTwice() {
     subscriber.stubFor(any(anyUrl()).willReturn(ok()));
 
-    worker.process(delivery);
-    worker.process(delivery);
+    process(delivery);
+    process(delivery);
 
     subscriber.verify(1, anyRequestedFor(anyUrl()));
     assertThat(attempts().size("/items")).isEqualTo(1);
@@ -169,35 +154,19 @@ class DeliveryWorkerApiTest {
   @Test
   void doesNotSendWhileAnotherWorkerHoldsTheClaim() {
     subscriber.stubFor(any(anyUrl()).willReturn(ok()));
-    claimedSecondsAgo(20);
+    deliveries.claim(delivery, Duration.ofSeconds(20));
 
-    assertThatThrownBy(() -> worker.process(delivery)).isInstanceOf(ClaimHeldException.class);
+    process(delivery);
 
     subscriber.verify(0, anyRequestedFor(anyUrl()));
     assertThat(status()).isEqualTo("IN_FLIGHT");
-  }
-
-  /** The first worker died, so its attempt is listed too, with an unknown result. */
-  @Test
-  void sendsAgainAfterADeadWorkersClaimExpires() {
-    subscriber.stubFor(any(anyUrl()).willReturn(ok()));
-    claimedSecondsAgo(40);
-
-    worker.process(delivery);
-
-    subscriber.verify(1, anyRequestedFor(anyUrl()));
-    assertThat(status()).isEqualTo("SUCCEEDED");
-    var attempts = attempts();
-    assertThat(attempts.size("/items")).isEqualTo(2);
-    assertThat(attempts.string("/items/0/error")).contains("unknown");
-    assertThat(attempts.string("/items/1/statusCode")).isEqualTo("200");
   }
 
   @Test
   void doesNotSendToAPausedEndpoint() {
     api.patch(tenant.key(), "/v1/endpoints/" + endpoint.id(), "{\"status\": \"PAUSED\"}");
 
-    worker.process(delivery);
+    process(delivery);
 
     assertDeadWithoutSending();
   }
@@ -206,7 +175,7 @@ class DeliveryWorkerApiTest {
   void doesNotSendToADeletedEndpoint() {
     api.delete(tenant.key(), "/v1/endpoints/" + endpoint.id());
 
-    worker.process(delivery);
+    process(delivery);
 
     assertDeadWithoutSending();
   }
@@ -216,7 +185,7 @@ class DeliveryWorkerApiTest {
   void recordsAFailureWhenTheSigningSecretCannotBeRead() {
     jdbc.update("UPDATE endpoints SET secret_enc = '\\x0102' WHERE id = ?", endpoint.id());
 
-    worker.process(delivery);
+    process(delivery);
 
     subscriber.verify(0, anyRequestedFor(anyUrl()));
     assertThat(status()).isEqualTo("RETRY_SCHEDULED");
@@ -225,7 +194,7 @@ class DeliveryWorkerApiTest {
 
   @Test
   void ignoresADeliveryThatDoesNotExist() {
-    worker.process(UUID.randomUUID());
+    process(UUID.randomUUID());
 
     subscriber.verify(0, anyRequestedFor(anyUrl()));
   }
@@ -233,7 +202,7 @@ class DeliveryWorkerApiTest {
   @Test
   void filtersTheListByStatus() {
     subscriber.stubFor(any(anyUrl()).willReturn(ok()));
-    worker.process(delivery);
+    process(delivery);
     UUID waiting = deliveries.add(tenant, endpoint);
 
     assertThat(api.get(tenant.key(), "/v1/deliveries").size("/items")).isEqualTo(2);
@@ -263,14 +232,10 @@ class DeliveryWorkerApiTest {
         .contains("paused or deleted");
   }
 
-  private void claimedSecondsAgo(int seconds) {
-    jdbc.update(
-        """
-        UPDATE deliveries SET status = 'IN_FLIGHT', claimed_at = now() - make_interval(secs => ?)
-        WHERE id = ?
-        """,
-        seconds,
-        delivery);
+  private void process(UUID id) {
+    worker
+        .prepare(new DeliveryMessage(id, tenant.id(), id, endpoint.id()))
+        .ifPresent(Runnable::run);
   }
 
   private String status() {

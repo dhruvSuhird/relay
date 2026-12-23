@@ -59,7 +59,7 @@ spring:
     scheduling:
       # One thread per job, so a slow one can't hold up the others.
       pool:
-        size: 3
+        size: 4
   jpa:
     open-in-view: false
     hibernate:
@@ -107,9 +107,13 @@ relay:
   delivery:
     connect-timeout: 3s
     total-timeout: 10s
-    # After this long, a delivery that is still being sent belongs to a worker that died.
+    # After this long, a delivery that is still being sent belongs to an instance that died.
     claim-timeout: 30s
     allow-private-addresses: ${RELAY_ALLOW_PRIVATE_ADDRESSES:false}
+    # How many deliveries one instance sends at the same time.
+    concurrency:
+      per-tenant: 10
+      total: 100
     retry:
       enabled: true
       poll-interval: 1s

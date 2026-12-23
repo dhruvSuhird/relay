@@ -9,17 +9,17 @@ import org.springframework.stereotype.Component;
 @Component
 class DeliveryListener {
 
-  private final DeliveryWorker worker;
+  private final DeliveryDispatcher dispatcher;
   private final MessageReader messages;
 
-  DeliveryListener(DeliveryWorker worker, MessageReader messages) {
-    this.worker = worker;
+  DeliveryListener(DeliveryDispatcher dispatcher, MessageReader messages) {
+    this.dispatcher = dispatcher;
     this.messages = messages;
   }
 
   /**
    * Fetches only 10 messages at a time. Kafka gives a consumer's work to another one if it doesn't
-   * ask for more within 5 minutes, and 10 sends take under 2 minutes even if all time out.
+   * ask for more within 5 minutes, and each message may have to wait for a free slot.
    */
   @KafkaListener(
       topics = Topics.DELIVERIES,
@@ -27,6 +27,6 @@ class DeliveryListener {
       concurrency = "${relay.kafka.deliveries-partitions}",
       properties = "max.poll.records=10")
   void onDelivery(@Payload(required = false) String message) {
-    worker.process(messages.read(message, DeliveryMessage.class).deliveryId());
+    dispatcher.dispatch(messages.read(message, DeliveryMessage.class));
   }
 }

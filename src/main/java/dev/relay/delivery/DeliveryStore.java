@@ -1,8 +1,11 @@
 package dev.relay.delivery;
 
 import dev.relay.delivery.DeliveryRepository.Current;
+import dev.relay.delivery.DeliveryRepository.LostClaim;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -18,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 class DeliveryStore {
 
   private static final Logger log = LoggerFactory.getLogger(DeliveryStore.class);
+  private static final Duration POSTPONED_BY = Duration.ofSeconds(1);
 
   private final DeliveryRepository deliveries;
   private final DeliveryProperties properties;
@@ -37,35 +41,27 @@ class DeliveryStore {
 
   /**
    * Empty when there is nothing to send, for example because the same Kafka message arrived twice.
-   *
-   * @throws ClaimHeldException when another worker may still be sending it
    */
   @Transactional
   public Optional<Claim> claim(UUID deliveryId) {
-    Current current = deliveries.findAndLock(deliveryId).orElse(null);
+    Current current =
+        deliveries
+            .findAndLock(deliveryId)
+            .filter(c -> c.status() == DeliveryStatus.PENDING)
+            .orElse(null);
     if (current == null) {
       return Optional.empty();
     }
     Instant now = clock.instant();
-    switch (current.status()) {
-      case PENDING -> {}
-      case IN_FLIGHT -> {
-        if (current.claimedAt().isAfter(now.minus(properties.claimTimeout()))) {
-          throw new ClaimHeldException(deliveryId);
-        }
-        var lost = new SendResult(null, "The worker stopped, so the result is unknown", null);
-        deliveries.addAttempt(deliveryId, lost, current.claimedAt());
-        if (retries.pauseAfter(current.attemptsThisRound() + 1).isEmpty()) {
-          deliveries.release(deliveryId, DeliveryStatus.DEAD, lost, null, now);
-          return Optional.empty();
-        }
-      }
-      default -> {
-        return Optional.empty();
-      }
-    }
     deliveries.markClaimed(deliveryId, now);
     return Optional.of(new Claim(deliveryId, current.eventId(), current.endpointId(), now));
+  }
+
+  /** Puts a delivery back for a moment, without using up an attempt. */
+  @Transactional
+  public void postpone(UUID deliveryId) {
+    Instant now = clock.instant();
+    deliveries.postpone(deliveryId, now.plus(POSTPONED_BY), now);
   }
 
   @Transactional
@@ -96,14 +92,37 @@ class DeliveryStore {
     }
   }
 
-  /** Empty if the claim has expired and another worker took over. */
+  /**
+   * Records an unknown result for deliveries whose worker died, and makes them due again.
+   *
+   * @return how many there were
+   */
+  @Transactional
+  public int recoverLost(int limit) {
+    Instant now = clock.instant();
+    List<LostClaim> claims =
+        deliveries.lockExpiredClaims(now.minus(properties.claimTimeout()), limit);
+    var unknown = new SendResult(null, "The worker stopped, so the result is unknown", null);
+    for (LostClaim claim : claims) {
+      deliveries.addAttempt(claim.deliveryId(), unknown, claim.claimedAt());
+      // Without another pause, because this wasn't the endpoint's fault.
+      if (retries.pauseAfter(claim.attemptsThisRound() + 1).isPresent()) {
+        deliveries.release(claim.deliveryId(), DeliveryStatus.RETRY_SCHEDULED, unknown, now, now);
+      } else {
+        deliveries.release(claim.deliveryId(), DeliveryStatus.DEAD, unknown, null, now);
+      }
+    }
+    return claims.size();
+  }
+
+  /** Empty if the claim has expired and {@link #recoverLost} has ended it. */
   private Optional<Current> lockIfStillClaimed(Claim claim) {
     Optional<Current> current =
         deliveries
             .findAndLock(claim.deliveryId())
             .filter(c -> claim.claimedAt().equals(c.claimedAt()));
     if (current.isEmpty()) {
-      log.warn("Delivery {} took so long that another worker took over", claim.deliveryId());
+      log.warn("Delivery {} took so long that it was given up as lost", claim.deliveryId());
     }
     return current;
   }

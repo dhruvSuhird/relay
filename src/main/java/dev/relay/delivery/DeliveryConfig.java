@@ -13,6 +13,11 @@ class DeliveryConfig {
   }
 
   @Bean
+  SendingSlots sendingSlots(DeliveryProperties properties) {
+    return new SendingSlots(properties.concurrency().perTenant(), properties.concurrency().total());
+  }
+
+  @Bean
   WebhookSender webhookSender(DeliveryProperties properties) {
     return new WebhookSender(
         properties.allowPrivateAddresses(), properties.connectTimeout(), properties.totalTimeout());

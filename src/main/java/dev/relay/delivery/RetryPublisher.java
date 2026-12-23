@@ -31,13 +31,16 @@ class RetryPublisher {
 
   /**
    * @param skippedEndpoints endpoints to leave for later, because Kafka refused their messages
+   * @param skippedTenants tenants to leave for later, because they have had their share
    */
   @Transactional
-  public BatchResult<DeliveryMessage> queueDueRetries(Set<UUID> skippedEndpoints) {
+  public BatchResult<DeliveryMessage> queueDueRetries(
+      Set<UUID> skippedEndpoints, Set<UUID> skippedTenants) {
     BatchResult<DeliveryMessage> result =
         sender.send(
             Topics.DELIVERIES,
-            deliveries.lockDueRetries(clock.instant(), BatchSender.BATCH_SIZE, skippedEndpoints),
+            deliveries.lockDueRetries(
+                clock.instant(), BatchSender.BATCH_SIZE, skippedEndpoints, skippedTenants),
             DeliveryMessage::endpointId,
             message -> message);
     // A worker that gets the message before this commits waits for the lock, then sees PENDING.

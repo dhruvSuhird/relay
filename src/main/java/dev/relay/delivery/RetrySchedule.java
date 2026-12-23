@@ -21,6 +21,11 @@ class RetrySchedule {
   }
 
   @Scheduled(fixedDelayString = "${relay.delivery.retry.poll-interval}")
+  void recoverLostDeliveries() {
+    scheduler.recoverLostDeliveries();
+  }
+
+  @Scheduled(fixedDelayString = "${relay.delivery.retry.poll-interval}")
   void sendDeadLetters() {
     scheduler.sendDeadLetters();
   }

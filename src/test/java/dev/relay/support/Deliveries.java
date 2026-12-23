@@ -57,6 +57,17 @@ public class Deliveries {
         id);
   }
 
+  /** As if a worker had taken it this long ago and not finished yet. */
+  public void claim(UUID id, Duration ago) {
+    jdbc.update(
+        """
+        UPDATE deliveries SET status = 'IN_FLIGHT', claimed_at = now() - make_interval(secs => ?)
+        WHERE id = ?
+        """,
+        ago.toSeconds(),
+        id);
+  }
+
   public void kill(UUID id) {
     jdbc.update(
         """

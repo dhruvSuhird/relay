@@ -6,6 +6,7 @@ import dev.relay.endpoint.DeliveryTarget;
 import dev.relay.endpoint.EndpointDirectory;
 import dev.relay.ingest.EventContent;
 import dev.relay.ingest.EventReader;
+import dev.relay.ratelimit.RateLimiter;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
@@ -26,6 +27,7 @@ class DeliveryWorker {
   private final EndpointDirectory endpoints;
   private final EventReader events;
   private final WebhookSender sender;
+  private final RateLimiter limiter;
   private final JsonMapper json;
   private final Clock clock;
 
@@ -34,27 +36,37 @@ class DeliveryWorker {
       EndpointDirectory endpoints,
       EventReader events,
       WebhookSender sender,
+      RateLimiter limiter,
       JsonMapper json,
       Clock clock) {
     this.deliveries = deliveries;
     this.endpoints = endpoints;
     this.events = events;
     this.sender = sender;
+    this.limiter = limiter;
     this.json = json;
     this.clock = clock;
   }
 
-  void process(UUID deliveryId) {
-    Claim claim = deliveries.claim(deliveryId).orElse(null);
-    if (claim == null) {
-      return;
+  /**
+   * Claims a delivery if it may be sent now. The claim is saved before this returns.
+   *
+   * @return what is left to do, which takes as long as the subscriber needs; empty if nothing is
+   */
+  Optional<Runnable> prepare(DeliveryMessage message) {
+    if (!limiter.allowDelivery(message.tenantId())) {
+      deliveries.postpone(message.deliveryId());
+      return Optional.empty();
     }
+    return deliveries.claim(message.deliveryId()).map(claim -> () -> process(claim));
+  }
+
+  private void process(Claim claim) {
     // Looked up now rather than at fan-out, so a changed URL or a pause takes effect at once.
     Optional<DeliveryTarget> target;
     try {
       target = endpoints.findTarget(claim.endpointId());
     } catch (SecretDecryptionException e) {
-      // Letting this escape would retry it forever and block every endpoint behind it.
       log.error("Can't read the signing secret of endpoint {}", claim.endpointId(), e);
       deliveries.finish(
           claim, new SendResult(null, "Relay could not read the endpoint's signing secret", 0L));

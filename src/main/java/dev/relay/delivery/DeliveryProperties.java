@@ -14,7 +14,23 @@ record DeliveryProperties(
     Duration totalTimeout,
     Duration claimTimeout,
     boolean allowPrivateAddresses,
+    Concurrency concurrency,
     Retry retry) {
+
+  /**
+   * How many deliveries one instance sends at the same time.
+   *
+   * @param perTenant the most that one tenant can have
+   */
+  record Concurrency(int perTenant, int total) {
+
+    Concurrency {
+      if (perTenant < 1 || total < perTenant) {
+        throw new IllegalArgumentException(
+            "relay.delivery.concurrency.per-tenant must be at least 1 and at most total");
+      }
+    }
+  }
 
   /**
    * @param maxAttempts including the first one
