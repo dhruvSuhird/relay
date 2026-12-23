@@ -161,6 +161,10 @@
             <goals>
               <goal>prepare-agent</goal>
             </goals>
+            <configuration>
+              <!-- Otherwise an earlier run would count too and could hide that a test is gone. -->
+              <append>false</append>
+            </configuration>
           </execution>
           <execution>
             <id>report</id>
