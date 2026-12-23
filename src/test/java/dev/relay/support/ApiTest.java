@@ -21,11 +21,17 @@ import org.springframework.context.annotation.Import;
       "relay.endpoints.allow-http=false",
       // Tests publish when they choose to, not on a timer.
       "relay.outbox.enabled=false",
+      // Tests that need the Kafka listeners start them.
+      "spring.kafka.listener.auto-startup=false",
+      // The fake subscribers run on localhost.
+      "relay.delivery.allow-private-addresses=true",
+      "relay.delivery.connect-timeout=500ms",
+      "relay.delivery.total-timeout=1s",
       // Give up quickly in the test that freezes Kafka.
       "spring.kafka.producer.properties.max.block.ms=2000",
       "spring.kafka.producer.properties.request.timeout.ms=2000",
       "spring.kafka.producer.properties.delivery.timeout.ms=3000"
     })
 @AutoConfigureMockMvc
-@Import({ContainersTestConfiguration.class, Api.class})
+@Import({ContainersTestConfiguration.class, Api.class, Subscribers.class})
 public @interface ApiTest {}

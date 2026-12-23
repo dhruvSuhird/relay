@@ -1,0 +1,218 @@
+package dev.relay.delivery;
+
+import dev.relay.common.persistence.UuidV7;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+/** Single statements. {@link DeliveryStore} combines them into transactions. */
+@Repository
+class DeliveryRepository {
+
+  private final JdbcClient jdbc;
+
+  DeliveryRepository(JdbcClient jdbc) {
+    this.jdbc = jdbc;
+  }
+
+  /** One statement, so either every endpoint gets its delivery or none does. */
+  void insertMissing(UUID tenantId, UUID eventId, List<UUID> endpointIds, Instant now) {
+    jdbc.sql(
+            """
+            INSERT INTO deliveries
+              (id, tenant_id, event_id, endpoint_id, status, created_at, updated_at)
+            SELECT new.id, :tenantId, :eventId, new.endpoint_id, 'PENDING', :now, :now
+            FROM unnest(:ids, :endpointIds) AS new (id, endpoint_id)
+            ON CONFLICT (event_id, endpoint_id) DO NOTHING
+            """)
+        .param("tenantId", tenantId)
+        .param("eventId", eventId)
+        .param("ids", endpointIds.stream().map(e -> UuidV7.at(now)).toArray(UUID[]::new))
+        .param("endpointIds", endpointIds.toArray(UUID[]::new))
+        .param("now", utc(now))
+        .update();
+  }
+
+  List<DeliveryMessage> findPending(UUID eventId) {
+    return jdbc.sql(
+            """
+            SELECT id, event_id, endpoint_id FROM deliveries
+            WHERE event_id = :eventId AND status = 'PENDING'
+            """)
+        .param("eventId", eventId)
+        .query((row, n) -> new DeliveryMessage(uuid(row, "id"), eventId, uuid(row, "endpoint_id")))
+        .list();
+  }
+
+  record Current(DeliveryStatus status, UUID eventId, UUID endpointId, Instant claimedAt) {}
+
+  /** Locks the row, so two workers can't both see it as free. */
+  Optional<Current> findAndLock(UUID id) {
+    return jdbc.sql(
+            """
+            SELECT status, event_id, endpoint_id, claimed_at FROM deliveries
+            WHERE id = :id FOR UPDATE
+            """)
+        .param("id", id)
+        .query((row, n) ->
+            new Current(
+                DeliveryStatus.valueOf(row.getString("status")),
+                uuid(row, "event_id"),
+                uuid(row, "endpoint_id"),
+                instant(row, "claimed_at")))
+        .optional();
+  }
+
+  void markClaimed(UUID id, Instant now) {
+    jdbc.sql(
+            """
+            UPDATE deliveries SET status = 'IN_FLIGHT', claimed_at = :now, updated_at = :now
+            WHERE id = :id
+            """)
+        .param("id", id)
+        .param("now", utc(now))
+        .update();
+  }
+
+  /** Changes nothing if the claim has expired and another worker took over. */
+  boolean finish(
+      Claim claim, DeliveryStatus status, Integer statusCode, String error, Instant now) {
+    return jdbc.sql(
+                """
+                UPDATE deliveries
+                SET status = :status, claimed_at = NULL, last_status_code = :statusCode,
+                    last_error = :error, updated_at = :now,
+                    next_retry_at = CASE WHEN :status = 'RETRY_SCHEDULED' THEN :now END
+                WHERE id = :id AND status = 'IN_FLIGHT' AND claimed_at = :claimedAt
+                """)
+            .param("status", status.name())
+            .param("statusCode", statusCode)
+            .param("error", error)
+            .param("now", utc(now))
+            .param("id", claim.deliveryId())
+            .param("claimedAt", utc(claim.claimedAt()))
+            .update()
+        == 1;
+  }
+
+  void addAttempt(UUID deliveryId, SendResult result, Instant attemptedAt) {
+    int number =
+        jdbc.sql(
+                """
+                UPDATE deliveries SET attempt_count = attempt_count + 1 WHERE id = :id
+                RETURNING attempt_count
+                """)
+            .param("id", deliveryId)
+            .query(Integer.class)
+            .single();
+    jdbc.sql(
+            """
+            INSERT INTO delivery_attempts
+              (id, delivery_id, attempt_number, status_code, latency_ms, error, attempted_at)
+            VALUES (:id, :deliveryId, :number, :statusCode, :latencyMs, :error, :attemptedAt)
+            """)
+        .param("id", UuidV7.at(attemptedAt))
+        .param("deliveryId", deliveryId)
+        .param("number", number)
+        .param("statusCode", result.statusCode())
+        .param("latencyMs", result.latencyMs())
+        .param("error", result.error())
+        .param("attemptedAt", utc(attemptedAt))
+        .update();
+  }
+
+  record DeliveryView(
+      UUID id,
+      UUID eventId,
+      UUID endpointId,
+      DeliveryStatus status,
+      int attemptCount,
+      Integer lastStatusCode,
+      String lastError,
+      Instant createdAt,
+      Instant updatedAt) {}
+
+  /** A null status means all of them. */
+  List<DeliveryView> list(UUID tenantId, DeliveryStatus status, int limit, long offset) {
+    return jdbc.sql(
+            """
+            SELECT * FROM deliveries
+            WHERE tenant_id = :tenantId AND (CAST(:status AS text) IS NULL OR status = :status)
+            ORDER BY id DESC LIMIT :limit OFFSET :offset
+            """)
+        .param("tenantId", tenantId)
+        .param("status", status == null ? null : status.name())
+        .param("limit", limit)
+        .param("offset", offset)
+        .query((row, n) ->
+            new DeliveryView(
+                uuid(row, "id"),
+                uuid(row, "event_id"),
+                uuid(row, "endpoint_id"),
+                DeliveryStatus.valueOf(row.getString("status")),
+                row.getInt("attempt_count"),
+                row.getObject("last_status_code", Integer.class),
+                row.getString("last_error"),
+                instant(row, "created_at"),
+                instant(row, "updated_at")))
+        .list();
+  }
+
+  long count(UUID tenantId, DeliveryStatus status) {
+    return jdbc.sql(
+            """
+            SELECT count(*) FROM deliveries
+            WHERE tenant_id = :tenantId AND (CAST(:status AS text) IS NULL OR status = :status)
+            """)
+        .param("tenantId", tenantId)
+        .param("status", status == null ? null : status.name())
+        .query(Long.class)
+        .single();
+  }
+
+  boolean exists(UUID tenantId, UUID id) {
+    return jdbc.sql(
+            "SELECT EXISTS (SELECT 1 FROM deliveries WHERE id = :id AND tenant_id = :tenantId)")
+        .param("id", id)
+        .param("tenantId", tenantId)
+        .query(Boolean.class)
+        .single();
+  }
+
+  record AttemptView(
+      int attemptNumber, Integer statusCode, Long latencyMs, String error, Instant attemptedAt) {}
+
+  List<AttemptView> attempts(UUID deliveryId) {
+    return jdbc.sql(
+            "SELECT * FROM delivery_attempts WHERE delivery_id = :id ORDER BY attempt_number")
+        .param("id", deliveryId)
+        .query((row, n) ->
+            new AttemptView(
+                row.getInt("attempt_number"),
+                row.getObject("status_code", Integer.class),
+                row.getObject("latency_ms", Long.class),
+                row.getString("error"),
+                instant(row, "attempted_at")))
+        .list();
+  }
+
+  private static UUID uuid(ResultSet row, String column) throws SQLException {
+    return row.getObject(column, UUID.class);
+  }
+
+  private static Instant instant(ResultSet row, String column) throws SQLException {
+    OffsetDateTime value = row.getObject(column, OffsetDateTime.class);
+    return value == null ? null : value.toInstant();
+  }
+
+  private static OffsetDateTime utc(Instant instant) {
+    return instant.atOffset(ZoneOffset.UTC);
+  }
+}

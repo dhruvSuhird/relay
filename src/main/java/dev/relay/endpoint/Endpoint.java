@@ -71,6 +71,10 @@ class Endpoint extends BaseEntity {
     this.updatedAt = now;
   }
 
+  byte[] getSecretEnc() {
+    return secretEnc;
+  }
+
   String getUrl() {
     return url;
   }

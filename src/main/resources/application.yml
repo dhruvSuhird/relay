@@ -28,6 +28,18 @@ spring:
         max.block.ms: 5000
         request.timeout.ms: 5000
         delivery.timeout.ms: 10000
+    consumer:
+      # A new consumer group starts with the oldest message, so nothing sent earlier is missed.
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      properties:
+        # Notice a newly created topic within seconds instead of 5 minutes.
+        metadata.max.age.ms: 10000
+    listener:
+      # A message counts as handled only after its listener finished without an error.
+      ack-mode: record
+      # On shutdown, finish the current message but don't start on others already fetched.
+      immediate-stop: true
     admin:
       # KafkaTopic creates topics instead, so the app can start while Kafka is down.
       auto-create: false
@@ -58,6 +70,10 @@ logging:
     org.apache.kafka.clients.NetworkClient: error
     org.apache.kafka.clients.producer.internals.Sender: error
     org.springframework.kafka.support.LoggingProducerListener: "off"
+    # A failed delivery is normal here and is saved as an attempt.
+    reactor.netty.http.client.HttpClientConnect: error
+    # Asks for a macOS-only library on every start; the system's DNS settings work without it.
+    io.netty.resolver.dns.DnsServerAddressStreamProviders: "off"
 
 relay:
   # The empty defaults fail validation at startup, so a missing key is never silent.
@@ -71,5 +87,11 @@ relay:
     # More than events, because each partition sends to one endpoint at a time.
     deliveries-partitions: 6
     replicas: ${RELAY_KAFKA_REPLICAS:1}
+  delivery:
+    connect-timeout: 3s
+    total-timeout: 10s
+    # After this long, a delivery that is still being sent belongs to a worker that died.
+    claim-timeout: 30s
+    allow-private-addresses: ${RELAY_ALLOW_PRIVATE_ADDRESSES:false}
   endpoints:
     allow-http: ${RELAY_ALLOW_HTTP_ENDPOINTS:false}

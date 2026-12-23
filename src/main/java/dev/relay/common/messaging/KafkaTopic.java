@@ -38,9 +38,13 @@ public class KafkaTopic {
     }
   }
 
-  /** Asks Kafka again instead of trusting what was true before. */
-  public void recheck() {
+  /** The next {@link #ensureExists} asks Kafka again instead of trusting what was true before. */
+  public void forget() {
     exists = false;
+  }
+
+  public void recheck() {
+    forget();
     ensureExists();
   }
 }
