@@ -1,10 +1,16 @@
 package dev.relay.delivery;
 
+import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration(proxyBeanMethods = false)
 class DeliveryConfig {
+
+  @Bean
+  RetryPolicy retryPolicy(DeliveryProperties properties) {
+    return new RetryPolicy(properties.retry(), () -> ThreadLocalRandom.current().nextDouble());
+  }
 
   @Bean
   WebhookSender webhookSender(DeliveryProperties properties) {

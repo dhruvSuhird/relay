@@ -3,11 +3,13 @@ package dev.relay.delivery;
 import dev.relay.common.persistence.UuidV7;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -51,13 +53,23 @@ class DeliveryRepository {
         .list();
   }
 
-  record Current(DeliveryStatus status, UUID eventId, UUID endpointId, Instant claimedAt) {}
+  /**
+   * @param attemptsThisRound since the delivery was created or last replayed
+   */
+  record Current(
+      DeliveryStatus status,
+      UUID eventId,
+      UUID endpointId,
+      Instant claimedAt,
+      int attemptsThisRound) {}
 
   /** Locks the row, so two workers can't both see it as free. */
   Optional<Current> findAndLock(UUID id) {
     return jdbc.sql(
             """
-            SELECT status, event_id, endpoint_id, claimed_at FROM deliveries
+            SELECT status, event_id, endpoint_id, claimed_at,
+              attempt_count - replayed_after AS attempts_this_round
+            FROM deliveries
             WHERE id = :id FOR UPDATE
             """)
         .param("id", id)
@@ -66,7 +78,8 @@ class DeliveryRepository {
                 DeliveryStatus.valueOf(row.getString("status")),
                 uuid(row, "event_id"),
                 uuid(row, "endpoint_id"),
-                instant(row, "claimed_at")))
+                instant(row, "claimed_at"),
+                row.getInt("attempts_this_round")))
         .optional();
   }
 
@@ -81,23 +94,104 @@ class DeliveryRepository {
         .update();
   }
 
-  /** Changes nothing if the claim has expired and another worker took over. */
-  boolean finish(
-      Claim claim, DeliveryStatus status, Integer statusCode, String error, Instant now) {
+  /** Ends the claim. The caller holds the row's lock and has checked that the claim is its own. */
+  void release(
+      UUID id, DeliveryStatus status, SendResult result, Instant nextRetryAt, Instant now) {
+    jdbc.sql(
+            """
+            UPDATE deliveries
+            SET status = :status, claimed_at = NULL, last_status_code = :statusCode,
+                last_error = :error, next_retry_at = :nextRetryAt, updated_at = :now
+            WHERE id = :id
+            """)
+        .param("status", status.name())
+        .param("statusCode", result.statusCode())
+        .param("error", result.error())
+        .param(
+            "nextRetryAt",
+            nextRetryAt == null ? null : utc(nextRetryAt),
+            Types.TIMESTAMP_WITH_TIMEZONE)
+        .param("now", utc(now))
+        .param("id", id)
+        .update();
+  }
+
+  /** Locks the rows and skips those that another instance has locked, instead of waiting. */
+  List<DeliveryMessage> lockDueRetries(Instant now, int limit, Set<UUID> skippedEndpoints) {
+    return jdbc.sql(
+            """
+            SELECT id, event_id, endpoint_id FROM deliveries
+            WHERE status = 'RETRY_SCHEDULED' AND next_retry_at <= :now
+              AND endpoint_id <> ALL (:skipped)
+            ORDER BY next_retry_at LIMIT :limit
+            FOR UPDATE SKIP LOCKED
+            """)
+        .param("now", utc(now))
+        .param("skipped", skippedEndpoints.toArray(UUID[]::new))
+        .param("limit", limit)
+        .query((row, n) ->
+            new DeliveryMessage(uuid(row, "id"), uuid(row, "event_id"), uuid(row, "endpoint_id")))
+        .list();
+  }
+
+  void markPending(List<UUID> ids, Instant now) {
+    jdbc.sql(
+            """
+            UPDATE deliveries SET status = 'PENDING', next_retry_at = NULL, updated_at = :now
+            WHERE id = ANY (:ids)
+            """)
+        .param("now", utc(now))
+        .param("ids", ids.toArray(UUID[]::new))
+        .update();
+  }
+
+  /** Locks the rows and skips those that another instance has locked, instead of waiting. */
+  List<DeadLetter> lockUnsentDeadLetters(int limit, Set<UUID> skippedEndpoints) {
+    return jdbc.sql(
+            """
+            SELECT * FROM deliveries
+            WHERE status = 'DEAD' AND dead_letter_sent_at IS NULL
+              AND endpoint_id <> ALL (:skipped)
+            ORDER BY updated_at LIMIT :limit
+            FOR UPDATE SKIP LOCKED
+            """)
+        .param("skipped", skippedEndpoints.toArray(UUID[]::new))
+        .param("limit", limit)
+        .query((row, n) ->
+            new DeadLetter(
+                uuid(row, "id"),
+                uuid(row, "tenant_id"),
+                uuid(row, "event_id"),
+                uuid(row, "endpoint_id"),
+                row.getInt("attempt_count"),
+                row.getObject("last_status_code", Integer.class),
+                row.getString("last_error")))
+        .list();
+  }
+
+  void markDeadLettersSent(List<UUID> ids, Instant now) {
+    jdbc.sql("UPDATE deliveries SET dead_letter_sent_at = :now WHERE id = ANY (:ids)")
+        .param("now", utc(now))
+        .param("ids", ids.toArray(UUID[]::new))
+        .update();
+  }
+
+  /**
+   * Makes a dead delivery due now, with a new round of attempts.
+   *
+   * @return false if it isn't dead, for example because someone else has just replayed it
+   */
+  boolean replay(UUID tenantId, UUID id, Instant now) {
     return jdbc.sql(
                 """
                 UPDATE deliveries
-                SET status = :status, claimed_at = NULL, last_status_code = :statusCode,
-                    last_error = :error, updated_at = :now,
-                    next_retry_at = CASE WHEN :status = 'RETRY_SCHEDULED' THEN :now END
-                WHERE id = :id AND status = 'IN_FLIGHT' AND claimed_at = :claimedAt
+                SET status = 'RETRY_SCHEDULED', next_retry_at = :now, updated_at = :now,
+                    replayed_after = attempt_count, dead_letter_sent_at = NULL
+                WHERE id = :id AND tenant_id = :tenantId AND status = 'DEAD'
                 """)
-            .param("status", status.name())
-            .param("statusCode", statusCode)
-            .param("error", error)
             .param("now", utc(now))
-            .param("id", claim.deliveryId())
-            .param("claimedAt", utc(claim.claimedAt()))
+            .param("id", id)
+            .param("tenantId", tenantId)
             .update()
         == 1;
   }
@@ -136,6 +230,7 @@ class DeliveryRepository {
       int attemptCount,
       Integer lastStatusCode,
       String lastError,
+      Instant nextRetryAt,
       Instant createdAt,
       Instant updatedAt) {}
 
@@ -151,18 +246,16 @@ class DeliveryRepository {
         .param("status", status == null ? null : status.name())
         .param("limit", limit)
         .param("offset", offset)
-        .query((row, n) ->
-            new DeliveryView(
-                uuid(row, "id"),
-                uuid(row, "event_id"),
-                uuid(row, "endpoint_id"),
-                DeliveryStatus.valueOf(row.getString("status")),
-                row.getInt("attempt_count"),
-                row.getObject("last_status_code", Integer.class),
-                row.getString("last_error"),
-                instant(row, "created_at"),
-                instant(row, "updated_at")))
+        .query((row, n) -> view(row))
         .list();
+  }
+
+  Optional<DeliveryView> find(UUID tenantId, UUID id) {
+    return jdbc.sql("SELECT * FROM deliveries WHERE id = :id AND tenant_id = :tenantId")
+        .param("id", id)
+        .param("tenantId", tenantId)
+        .query((row, n) -> view(row))
+        .optional();
   }
 
   long count(UUID tenantId, DeliveryStatus status) {
@@ -201,6 +294,20 @@ class DeliveryRepository {
                 row.getString("error"),
                 instant(row, "attempted_at")))
         .list();
+  }
+
+  private static DeliveryView view(ResultSet row) throws SQLException {
+    return new DeliveryView(
+        uuid(row, "id"),
+        uuid(row, "event_id"),
+        uuid(row, "endpoint_id"),
+        DeliveryStatus.valueOf(row.getString("status")),
+        row.getInt("attempt_count"),
+        row.getObject("last_status_code", Integer.class),
+        row.getString("last_error"),
+        instant(row, "next_retry_at"),
+        instant(row, "created_at"),
+        instant(row, "updated_at"));
   }
 
   private static UUID uuid(ResultSet row, String column) throws SQLException {

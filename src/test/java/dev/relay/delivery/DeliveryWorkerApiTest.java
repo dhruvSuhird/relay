@@ -12,7 +12,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import dev.relay.support.Api;
 import dev.relay.support.ApiTest;
+import dev.relay.support.Deliveries;
 import dev.relay.support.Subscribers;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,6 +35,7 @@ class DeliveryWorkerApiTest {
 
   @Autowired Api api;
   @Autowired Subscribers subscribers;
+  @Autowired Deliveries deliveries;
   @Autowired JdbcTemplate jdbc;
   @Autowired DeliveryWorker worker;
 
@@ -41,7 +47,7 @@ class DeliveryWorkerApiTest {
   void createPendingDelivery() {
     tenant = api.createTenant();
     endpoint = subscribers.register(tenant, subscriber.baseUrl() + "/hooks", "order.created");
-    delivery = addDelivery("order-1");
+    delivery = deliveries.add(tenant, endpoint);
   }
 
   @Test
@@ -75,6 +81,67 @@ class DeliveryWorkerApiTest {
     assertThat(attempts().string("/items/0/statusCode")).isEqualTo("500");
     assertThat(attempts().string("/items/0/error")).contains("500");
     assertThat(attempts().text()).doesNotContain("secret");
+  }
+
+  @Test
+  void schedulesTheFirstRetryFiveToTenSecondsLater() {
+    subscriber.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(500)));
+    Instant before = Instant.now();
+
+    worker.process(delivery);
+
+    String next = api.get(tenant.key(), "/v1/deliveries").string("/items/0/nextRetryAt");
+    assertThat(Duration.between(before, Instant.parse(next)))
+        .isBetween(Duration.ofSeconds(5), Duration.ofSeconds(12));
+  }
+
+  /** Otherwise everything that failed together would come back together. */
+  @Test
+  void spreadsTheRetriesOut() {
+    subscriber.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(500)));
+    Set<Long> pauses = new HashSet<>();
+    for (int i = 0; i < 5; i++) {
+      UUID id = deliveries.add(tenant, endpoint);
+      worker.process(id);
+      pauses.add(
+          jdbc.queryForObject(
+              """
+              SELECT extract(epoch FROM next_retry_at - updated_at) * 1000
+              FROM deliveries WHERE id = ?
+              """,
+              Long.class,
+              id));
+    }
+
+    assertThat(pauses).hasSizeGreaterThan(1);
+  }
+
+  @Test
+  void givesUpAfterTheTenthAttempt() {
+    subscriber.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(500)));
+    deliveries.setAttempts(delivery, 9);
+
+    worker.process(delivery);
+
+    var item = api.get(tenant.key(), "/v1/deliveries");
+    assertThat(item.string("/items/0/status")).isEqualTo("DEAD");
+    assertThat(item.string("/items/0/lastError")).contains("500");
+    assertThat(item.body().at("/items/0/nextRetryAt").isNull()).isTrue();
+    assertThat(attempts().string("/items/0/attemptNumber")).isEqualTo("10");
+  }
+
+  /** Otherwise a delivery that crashes Relay every time would be sent forever. */
+  @Test
+  void anAttemptLostWithItsWorkerCountsToo() {
+    subscriber.stubFor(any(anyUrl()).willReturn(ok()));
+    deliveries.setAttempts(delivery, 9);
+    claimedSecondsAgo(40);
+
+    worker.process(delivery);
+
+    subscriber.verify(0, anyRequestedFor(anyUrl()));
+    assertThat(status()).isEqualTo("DEAD");
+    assertThat(attempts().string("/items/0/error")).contains("unknown");
   }
 
   @Test
@@ -167,7 +234,7 @@ class DeliveryWorkerApiTest {
   void filtersTheListByStatus() {
     subscriber.stubFor(any(anyUrl()).willReturn(ok()));
     worker.process(delivery);
-    UUID waiting = addDelivery("order-2");
+    UUID waiting = deliveries.add(tenant, endpoint);
 
     assertThat(api.get(tenant.key(), "/v1/deliveries").size("/items")).isEqualTo(2);
     var pending = api.get(tenant.key(), "/v1/deliveries?status=PENDING");
@@ -194,24 +261,6 @@ class DeliveryWorkerApiTest {
     assertThat(attempts().size("/items")).isZero();
     assertThat(api.get(tenant.key(), "/v1/deliveries").string("/items/0/lastError"))
         .contains("paused or deleted");
-  }
-
-  private UUID addDelivery(String idempotencyKey) {
-    var event =
-        api.postEvent(
-            tenant.key(), idempotencyKey, "{\"type\": \"order.created\", \"payload\": {}}");
-    UUID id = UUID.randomUUID();
-    jdbc.update(
-        """
-        INSERT INTO deliveries
-          (id, tenant_id, event_id, endpoint_id, status, created_at, updated_at)
-        VALUES (?, ?, ?, ?, 'PENDING', now(), now())
-        """,
-        id,
-        tenant.id(),
-        UUID.fromString(event.string("/id")),
-        endpoint.id());
-    return id;
   }
 
   private void claimedSecondsAgo(int seconds) {

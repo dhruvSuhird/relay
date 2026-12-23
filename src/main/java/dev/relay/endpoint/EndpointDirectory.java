@@ -25,6 +25,13 @@ public class EndpointDirectory {
   }
 
   @Transactional(readOnly = true)
+  public boolean isActive(UUID endpointId) {
+    return endpoints
+        .findByIdAndStatusAndDeletedAtIsNull(endpointId, EndpointStatus.ACTIVE)
+        .isPresent();
+  }
+
+  @Transactional(readOnly = true)
   public Optional<DeliveryTarget> findTarget(UUID endpointId) {
     return endpoints
         .findByIdAndStatusAndDeletedAtIsNull(endpointId, EndpointStatus.ACTIVE)

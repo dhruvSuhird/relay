@@ -92,6 +92,7 @@ relay:
     events-partitions: 3
     # More than events, because each partition sends to one endpoint at a time.
     deliveries-partitions: 6
+    dead-letter-partitions: 3
     replicas: ${RELAY_KAFKA_REPLICAS:1}
   delivery:
     connect-timeout: 3s
@@ -99,5 +100,14 @@ relay:
     # After this long, a delivery that is still being sent belongs to a worker that died.
     claim-timeout: 30s
     allow-private-addresses: ${RELAY_ALLOW_PRIVATE_ADDRESSES:false}
+    retry:
+      enabled: true
+      poll-interval: 1s
+      # The pauses are 10s, 30s, 90s and so on up to 6h, each shortened by a random amount of up to
+      # half. That makes 7.5 to 15 hours before Relay gives up.
+      max-attempts: 10
+      first-pause: 10s
+      multiplier: 3
+      max-pause: 6h
   endpoints:
     allow-http: ${RELAY_ALLOW_HTTP_ENDPOINTS:false}
