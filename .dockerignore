@@ -1,0 +1,3 @@
+# Nothing gets into the image unless it is listed here, so .env never can.
+*
+!target/relay-*.jar
