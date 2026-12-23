@@ -72,6 +72,7 @@ logging:
     org.springframework.kafka.support.LoggingProducerListener: "off"
     # A failed delivery is normal here and is saved as an attempt.
     reactor.netty.http.client.HttpClientConnect: error
+    reactor.netty.channel.FluxReceive: error
     # Asks for a macOS-only library on every start; the system's DNS settings work without it.
     io.netty.resolver.dns.DnsServerAddressStreamProviders: "off"
 
