@@ -114,6 +114,13 @@ relay:
     concurrency:
       per-tenant: 10
       total: 100
+    # Stop sending to an endpoint when this share of its last attempts failed, and test it again
+    # after open-for.
+    breaker:
+      failure-percent: 80
+      window: 10
+      minimum-attempts: 5
+      open-for: 10s
     retry:
       enabled: true
       poll-interval: 1s

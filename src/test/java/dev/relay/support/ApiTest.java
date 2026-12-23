@@ -28,6 +28,7 @@ import org.springframework.context.annotation.Import;
       "relay.delivery.allow-private-addresses=true",
       "relay.delivery.connect-timeout=500ms",
       "relay.delivery.total-timeout=1s",
+      "relay.delivery.breaker.open-for=1s",
       // Give up quickly in the test that freezes Kafka.
       "spring.kafka.producer.properties.max.block.ms=2000",
       "spring.kafka.producer.properties.request.timeout.ms=2000",

@@ -1,8 +1,11 @@
 package dev.relay.endpoint;
 
 import dev.relay.common.crypto.SecretCipher;
+import java.time.Clock;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -11,12 +14,17 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class EndpointDirectory {
 
+  private static final Set<EndpointStatus> RECEIVING =
+      EnumSet.of(EndpointStatus.ACTIVE, EndpointStatus.FAILING);
+
   private final EndpointRepository endpoints;
   private final SecretCipher cipher;
+  private final Clock clock;
 
-  EndpointDirectory(EndpointRepository endpoints, SecretCipher cipher) {
+  EndpointDirectory(EndpointRepository endpoints, SecretCipher cipher, Clock clock) {
     this.endpoints = endpoints;
     this.cipher = cipher;
+    this.clock = clock;
   }
 
   @Transactional(readOnly = true)
@@ -26,15 +34,30 @@ public class EndpointDirectory {
 
   @Transactional(readOnly = true)
   public boolean isActive(UUID endpointId) {
-    return endpoints
-        .findByIdAndStatusAndDeletedAtIsNull(endpointId, EndpointStatus.ACTIVE)
-        .isPresent();
+    return endpoints.findByIdAndStatusInAndDeletedAtIsNull(endpointId, RECEIVING).isPresent();
   }
 
   @Transactional(readOnly = true)
   public Optional<DeliveryTarget> findTarget(UUID endpointId) {
     return endpoints
-        .findByIdAndStatusAndDeletedAtIsNull(endpointId, EndpointStatus.ACTIVE)
-        .map(e -> new DeliveryTarget(e.getUrl(), cipher.decrypt(e.getSecretEnc(), e.getId())));
+        .findByIdAndStatusInAndDeletedAtIsNull(endpointId, RECEIVING)
+        .map(e ->
+            new DeliveryTarget(
+                e.getUrl(),
+                cipher.decrypt(e.getSecretEnc(), e.getId()),
+                e.getStatus() == EndpointStatus.FAILING));
+  }
+
+  /** Shows the tenant that its endpoint needs attention. It still receives events. */
+  @Transactional
+  public void markFailing(UUID endpointId) {
+    endpoints.changeStatus(
+        endpointId, EndpointStatus.ACTIVE, EndpointStatus.FAILING, clock.instant());
+  }
+
+  @Transactional
+  public void markRecovered(UUID endpointId) {
+    endpoints.changeStatus(
+        endpointId, EndpointStatus.FAILING, EndpointStatus.ACTIVE, clock.instant());
   }
 }

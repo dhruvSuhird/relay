@@ -15,6 +15,7 @@ record DeliveryProperties(
     Duration claimTimeout,
     boolean allowPrivateAddresses,
     Concurrency concurrency,
+    Breaker breaker,
     Retry retry) {
 
   /**
@@ -31,6 +32,16 @@ record DeliveryProperties(
       }
     }
   }
+
+  /**
+   * When to stop sending to an endpoint that keeps failing.
+   *
+   * @param failurePercent how many of the last attempts must have failed
+   * @param window how many attempts count
+   * @param minimumAttempts how many there must be before anything is decided
+   * @param openFor how long to wait before testing the endpoint again
+   */
+  record Breaker(int failurePercent, int window, int minimumAttempts, Duration openFor) {}
 
   /**
    * @param maxAttempts including the first one

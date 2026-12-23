@@ -2,6 +2,8 @@ package dev.relay.delivery;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -13,6 +15,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 class DeliveryDispatcher implements AutoCloseable {
+
+  private static final Logger log = LoggerFactory.getLogger(DeliveryDispatcher.class);
 
   private final DeliveryWorker worker;
   private final DeliveryStore deliveries;
@@ -48,6 +52,9 @@ class DeliveryDispatcher implements AutoCloseable {
     threads.execute(() -> {
       try {
         send.run();
+      } catch (RuntimeException e) {
+        // Most likely the database is down, so this can't be saved either.
+        log.warn("Delivery {} is sent again once its claim expires", message.deliveryId(), e);
       } finally {
         slots.giveBack(message.tenantId());
       }
