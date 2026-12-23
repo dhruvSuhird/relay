@@ -17,6 +17,12 @@ spring:
     password: ${RELAY_DB_PASSWORD:}
     hikari:
       maximum-pool-size: 10
+  data:
+    redis:
+      url: ${RELAY_REDIS_URL:redis://localhost:6380}
+      # Short, because requests wait for this. When it is over, they continue without a limit.
+      timeout: 100ms
+      connect-timeout: 100ms
   kafka:
     bootstrap-servers: ${RELAY_KAFKA_SERVERS:localhost:9092}
     producer:
@@ -66,6 +72,10 @@ management:
     web:
       exposure:
         include: health
+  health:
+    redis:
+      # Relay works without Redis, only without limits, so it must not count as down.
+      enabled: false
 
 logging:
   level:
@@ -109,5 +119,13 @@ relay:
       first-pause: 10s
       multiplier: 3
       max-pause: 6h
+  # Per tenant. "burst" is how much can happen at once after a quiet time.
+  rate-limit:
+    requests:
+      per-second: 50
+      burst: 100
+    deliveries:
+      per-second: 100
+      burst: 100
   endpoints:
     allow-http: ${RELAY_ALLOW_HTTP_ENDPOINTS:false}
