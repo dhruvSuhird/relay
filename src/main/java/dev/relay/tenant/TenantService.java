@@ -27,7 +27,7 @@ class TenantService {
   @Transactional
   public CreatedApiKey create(String name) {
     Tenant tenant = tenants.save(new Tenant(name, clock.instant()));
-    return apiKeys.createFor(tenant, FIRST_KEY_NAME);
+    return apiKeys.createFor(tenant, FIRST_KEY_NAME, Role.TENANT_OWNER);
   }
 
   @Transactional(readOnly = true)

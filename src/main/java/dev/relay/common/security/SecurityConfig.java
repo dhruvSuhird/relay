@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -27,6 +28,7 @@ class SecurityConfig {
 
   private static final String ADMIN = "PLATFORM_ADMIN";
   private static final String OWNER = "TENANT_OWNER";
+  private static final String VIEWER = "TENANT_VIEWER";
 
   private final HandlerExceptionResolver exceptionResolver;
 
@@ -57,7 +59,13 @@ class SecurityConfig {
             bearerKeys(key ->
                 tenants.authenticate(key).map(principal -> signedIn(principal, principal.role()))),
             AuthorizationFilter.class)
-        .authorizeHttpRequests(rules -> rules.anyRequest().hasRole(OWNER))
+        // Viewers get a short list, so a new URL is closed to them until someone adds it here.
+        .authorizeHttpRequests(rules ->
+            rules
+                .requestMatchers(HttpMethod.GET, "/v1/endpoints/**", "/v1/deliveries/**")
+                .hasAnyRole(OWNER, VIEWER)
+                .anyRequest()
+                .hasRole(OWNER))
         .build();
   }
 

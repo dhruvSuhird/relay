@@ -36,7 +36,8 @@ class ApiKeyController {
   CreatedApiKeyResponse create(
       @AuthenticationPrincipal TenantPrincipal caller,
       @Valid @RequestBody CreateApiKeyRequest request) {
-    return CreatedApiKeyResponse.of(apiKeys.create(caller.tenantId(), request.name()));
+    return CreatedApiKeyResponse.of(
+        apiKeys.create(caller.tenantId(), request.name(), request.role()));
   }
 
   @GetMapping

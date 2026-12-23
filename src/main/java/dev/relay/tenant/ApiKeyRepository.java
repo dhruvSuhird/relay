@@ -18,7 +18,7 @@ interface ApiKeyRepository extends JpaRepository<ApiKey, UUID> {
 
   Optional<ApiKey> findByIdAndTenantId(UUID id, UUID tenantId);
 
-  long countByTenantIdAndRevokedAtIsNull(UUID tenantId);
+  long countByTenantIdAndRoleAndRevokedAtIsNull(UUID tenantId, Role role);
 
   /** The condition is repeated here so that simultaneous requests write only once. */
   @Modifying

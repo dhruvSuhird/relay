@@ -55,6 +55,11 @@ public class Api {
     return send(HttpMethod.DELETE, key, path, null);
   }
 
+  /** Without a body, for tests that only care about access. */
+  public Response call(HttpMethod method, String key, String path) {
+    return send(method, key, path, null);
+  }
+
   public Tenant createTenant() {
     Response response = post(ADMIN_KEY, "/admin/tenants", "{\"name\": \"Acme\"}");
     assertThat(response.status()).as(response.text()).isEqualTo(201);

@@ -47,17 +47,16 @@ class ApiKeyService implements TenantAuthenticator {
   }
 
   @Transactional
-  public CreatedApiKey create(UUID tenantId, String name) {
+  public CreatedApiKey create(UUID tenantId, String name, Role role) {
     Tenant tenant = tenants.findById(tenantId).orElseThrow(() -> new NotFoundException("Tenant"));
-    return createFor(tenant, name);
+    return createFor(tenant, name, role);
   }
 
   /** For callers that already have the tenant, such as the one creating it. */
   @Transactional
-  public CreatedApiKey createFor(Tenant tenant, String name) {
+  public CreatedApiKey createFor(Tenant tenant, String name, Role role) {
     GeneratedApiKey generated = codec.generate();
-    ApiKey saved =
-        apiKeys.save(new ApiKey(tenant, name, Role.TENANT_OWNER, generated, clock.instant()));
+    ApiKey saved = apiKeys.save(new ApiKey(tenant, name, role, generated, clock.instant()));
     return new CreatedApiKey(saved, generated.plaintext());
   }
 
@@ -68,7 +67,7 @@ class ApiKeyService implements TenantAuthenticator {
 
   @Transactional
   public void revoke(UUID tenantId, UUID keyId) {
-    // Without this lock, two requests could each see two active keys and revoke one each.
+    // Without this lock, two requests could each see two active owner keys and revoke one each.
     tenants.findAndLock(tenantId).orElseThrow(() -> new NotFoundException("Tenant"));
     ApiKey key =
         apiKeys
@@ -77,8 +76,11 @@ class ApiKeyService implements TenantAuthenticator {
     if (key.isRevoked()) {
       return;
     }
-    if (apiKeys.countByTenantIdAndRevokedAtIsNull(tenantId) == 1) {
-      throw new ConflictException("The last active API key can't be revoked; create another first");
+    // Viewer keys don't count: they can't create a new key, so the tenant would be locked out.
+    if (key.getRole() == Role.TENANT_OWNER
+        && apiKeys.countByTenantIdAndRoleAndRevokedAtIsNull(tenantId, Role.TENANT_OWNER) == 1) {
+      throw new ConflictException(
+          "The last active owner key can't be revoked; create another first");
     }
     key.revoke(clock.instant());
   }
