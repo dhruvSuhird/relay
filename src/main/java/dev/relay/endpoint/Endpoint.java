@@ -25,6 +25,8 @@ class Endpoint extends BaseEntity {
   private String url;
 
   private byte[] secretEnc;
+  private byte[] previousSecretEnc;
+  private Instant previousSecretExpiresAt;
 
   @JdbcTypeCode(SqlTypes.ARRAY)
   @Column(columnDefinition = "text[]")
@@ -51,6 +53,14 @@ class Endpoint extends BaseEntity {
     this.secretEnc = encrypted;
   }
 
+  /** The secret from before the last one is forgotten. */
+  void rotateSecret(byte[] encrypted, Instant now, Instant previousExpiresAt) {
+    this.previousSecretEnc = secretEnc;
+    this.previousSecretExpiresAt = previousExpiresAt;
+    this.secretEnc = encrypted;
+    this.updatedAt = now;
+  }
+
   void changeUrl(String newUrl, Instant now) {
     this.url = newUrl;
     this.updatedAt = now;
@@ -71,8 +81,14 @@ class Endpoint extends BaseEntity {
     this.updatedAt = now;
   }
 
-  byte[] getSecretEnc() {
-    return secretEnc;
+  /** The newest first. The previous one is included until it expires. */
+  List<byte[]> encryptedSecretsAt(Instant now) {
+    boolean previousCounts = previousSecretEnc != null && now.isBefore(previousSecretExpiresAt);
+    return previousCounts ? List.of(secretEnc, previousSecretEnc) : List.of(secretEnc);
+  }
+
+  Instant getPreviousSecretExpiresAt() {
+    return previousSecretExpiresAt;
   }
 
   String getUrl() {

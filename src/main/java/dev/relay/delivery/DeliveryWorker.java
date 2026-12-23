@@ -129,7 +129,7 @@ class DeliveryWorker {
             "User-Agent", "Relay/1",
             "Relay-Event-Id", event.id().toString(),
             "Relay-Timestamp", String.valueOf(timestamp),
-            "Relay-Signature", WebhookSigner.sign(target.signingSecret(), timestamp, body));
+            "Relay-Signature", WebhookSigner.sign(target.signingSecrets(), timestamp, body));
     return sender.send(target.url(), headers, body);
   }
 

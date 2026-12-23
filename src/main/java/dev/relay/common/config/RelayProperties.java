@@ -1,5 +1,6 @@
 package dev.relay.common.config;
 
+import java.time.Duration;
 import java.util.Base64;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -48,6 +49,8 @@ public record RelayProperties(
 
   /**
    * @param allowHttp also accept {@code http://} subscriber URLs; for local development only
+   * @param secretOverlap how long the old signing secret keeps working after a rotation
    */
-  public record Endpoints(@DefaultValue("false") boolean allowHttp) {}
+  public record Endpoints(
+      @DefaultValue("false") boolean allowHttp, @DefaultValue("24h") Duration secretOverlap) {}
 }

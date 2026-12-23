@@ -6,6 +6,7 @@ import dev.relay.common.web.PageResponse;
 import dev.relay.endpoint.EndpointDtos.CreateEndpointRequest;
 import dev.relay.endpoint.EndpointDtos.CreatedEndpointResponse;
 import dev.relay.endpoint.EndpointDtos.EndpointResponse;
+import dev.relay.endpoint.EndpointDtos.RotatedSecretResponse;
 import dev.relay.endpoint.EndpointDtos.UpdateEndpointRequest;
 import jakarta.validation.Valid;
 import java.net.URI;
@@ -39,7 +40,7 @@ class EndpointController {
   ResponseEntity<CreatedEndpointResponse> create(
       @AuthenticationPrincipal TenantPrincipal caller,
       @Valid @RequestBody CreateEndpointRequest request) {
-    CreatedEndpoint created =
+    EndpointWithSecret created =
         endpoints.create(caller.tenantId(), request.url(), request.eventTypes());
     return ResponseEntity.created(URI.create("/v1/endpoints/" + created.endpoint().getId()))
         .body(CreatedEndpointResponse.of(created));
@@ -65,6 +66,12 @@ class EndpointController {
     EndpointStatus status = request.status() == null ? null : request.status().toStatus();
     return EndpointResponse.of(
         endpoints.update(caller.tenantId(), id, request.url(), request.eventTypes(), status));
+  }
+
+  @PostMapping("/{id}/rotate-secret")
+  RotatedSecretResponse rotateSecret(
+      @AuthenticationPrincipal TenantPrincipal caller, @PathVariable UUID id) {
+    return RotatedSecretResponse.of(endpoints.rotateSecret(caller.tenantId(), id));
   }
 
   @DeleteMapping("/{id}")

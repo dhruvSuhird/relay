@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.relay.common.config.RelayProperties.Endpoints;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
@@ -11,6 +12,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class RelayPropertiesTest {
 
+  private static final Endpoints ENDPOINTS = new Endpoints(false, Duration.ofHours(24));
   private static final String ADMIN_KEY = "admin-key-that-is-at-least-32-characters";
   // 32 zero bytes and 16 zero bytes.
   private static final String KEY_256_BIT = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
@@ -18,7 +20,7 @@ class RelayPropertiesTest {
 
   @Test
   void decodesTheEncryptionKey() {
-    var properties = new RelayProperties(ADMIN_KEY, KEY_256_BIT, new Endpoints(false));
+    var properties = new RelayProperties(ADMIN_KEY, KEY_256_BIT, ENDPOINTS);
 
     assertThat(properties.encryptionKeyBytes()).isEqualTo(new byte[32]);
   }
@@ -27,7 +29,7 @@ class RelayPropertiesTest {
   @NullSource
   @ValueSource(strings = {"", "too-short"})
   void refusesAMissingOrShortAdminKey(String adminKey) {
-    assertThatThrownBy(() -> new RelayProperties(adminKey, KEY_256_BIT, new Endpoints(false)))
+    assertThatThrownBy(() -> new RelayProperties(adminKey, KEY_256_BIT, ENDPOINTS))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("RELAY_ADMIN_KEY");
   }
@@ -36,14 +38,14 @@ class RelayPropertiesTest {
   @NullSource
   @ValueSource(strings = {"", "not base64!", KEY_128_BIT})
   void refusesAMissingOrWrongSizeEncryptionKey(String encryptionKey) {
-    assertThatThrownBy(() -> new RelayProperties(ADMIN_KEY, encryptionKey, new Endpoints(false)))
+    assertThatThrownBy(() -> new RelayProperties(ADMIN_KEY, encryptionKey, ENDPOINTS))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("RELAY_ENCRYPTION_KEY");
   }
 
   @Test
   void neverPrintsTheKeys() {
-    var properties = new RelayProperties(ADMIN_KEY, KEY_256_BIT, new Endpoints(false));
+    var properties = new RelayProperties(ADMIN_KEY, KEY_256_BIT, ENDPOINTS);
 
     assertThat(properties.toString()).doesNotContain(ADMIN_KEY).doesNotContain(KEY_256_BIT);
   }

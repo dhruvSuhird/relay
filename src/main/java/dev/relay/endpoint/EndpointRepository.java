@@ -1,5 +1,6 @@
 package dev.relay.endpoint;
 
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -8,6 +9,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
@@ -17,6 +19,14 @@ interface EndpointRepository extends JpaRepository<Endpoint, UUID> {
   Page<Endpoint> findByTenantIdAndDeletedAtIsNull(UUID tenantId, Pageable pageable);
 
   Optional<Endpoint> findByIdAndTenantIdAndDeletedAtIsNull(UUID id, UUID tenantId);
+
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query(
+      """
+      select e from Endpoint e
+      where e.id = :id and e.tenantId = :tenantId and e.deletedAt is null
+      """)
+  Optional<Endpoint> findAndLock(UUID id, UUID tenantId);
 
   @Query(
       nativeQuery = true,

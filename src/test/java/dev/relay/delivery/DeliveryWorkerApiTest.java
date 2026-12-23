@@ -16,6 +16,7 @@ import dev.relay.support.Subscribers;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -68,6 +69,21 @@ class DeliveryWorkerApiTest {
     assertThat(attempts.string("/items/0/statusCode")).isEqualTo("201");
     assertThat(attempts.body().at("/items/0/error").isNull()).isTrue();
     assertThat(attempts.body().at("/items/0/latencyMs").isNumber()).isTrue();
+  }
+
+  @Test
+  void carriesASignatureForEachSecretAfterARotation() {
+    subscriber.stubFor(any(anyUrl()).willReturn(ok()));
+    api.post(tenant.key(), "/v1/endpoints/" + endpoint.id() + "/rotate-secret", null);
+
+    process(delivery);
+
+    var request = subscriber.getAllServeEvents().getFirst().getRequest();
+    byte[] body = request.getBody();
+    long timestamp = Long.parseLong(request.getHeader("Relay-Timestamp"));
+    assertThat(request.getHeader("Relay-Signature"))
+        .matches("v1=[0-9a-f]{64},v1=[0-9a-f]{64}")
+        .endsWith("," + WebhookSigner.sign(List.of(endpoint.secret()), timestamp, body));
   }
 
   @Test

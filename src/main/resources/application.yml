@@ -140,3 +140,5 @@ relay:
       burst: 100
   endpoints:
     allow-http: ${RELAY_ALLOW_HTTP_ENDPOINTS:false}
+    # After a rotation, deliveries carry a signature for the old secret too for this long.
+    secret-overlap: 24h

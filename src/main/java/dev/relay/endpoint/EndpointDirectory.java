@@ -44,7 +44,9 @@ public class EndpointDirectory {
         .map(e ->
             new DeliveryTarget(
                 e.getUrl(),
-                cipher.decrypt(e.getSecretEnc(), e.getId()),
+                e.encryptedSecretsAt(clock.instant()).stream()
+                    .map(secret -> cipher.decrypt(secret, e.getId()))
+                    .toList(),
                 e.getStatus() == EndpointStatus.FAILING));
   }
 
