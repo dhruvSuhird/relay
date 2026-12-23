@@ -11,9 +11,10 @@ COPY --from=unpack /unpack/layers/dependencies/ ./
 COPY --from=unpack /unpack/layers/spring-boot-loader/ ./
 COPY --from=unpack /unpack/layers/snapshot-dependencies/ ./
 COPY --from=unpack /unpack/layers/application/ ./
-# A number needs no entry in /etc/passwd. The files stay owned by root, so the app can't change them.
-USER 10001
+# Numbers need no entry in /etc/passwd. The files stay owned by root, so the app can't change them.
+USER 10001:10001
 EXPOSE 8080
-# Java's default is a quarter of the container's memory. The rest is for threads and buffers.
-ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=50"
+# The heap's share of the container's memory. Classes and compiled code alone need another 300 MB, and
+# Docker kills a container that goes over its limit, so don't give it less than 640 MB.
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=40"
 ENTRYPOINT ["java", "-jar", "relay.jar"]
