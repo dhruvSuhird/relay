@@ -9,7 +9,4 @@ import java.util.UUID;
  *
  * <p>Delivery is at least once, so consumers must ignore an {@code eventId} they have already seen.
  */
-public record EventMessage(UUID eventId, UUID tenantId, String type, Instant createdAt) {
-
-  public static final String TOPIC = "relay.events";
-}
+public record EventMessage(UUID eventId, UUID tenantId, String type, Instant createdAt) {}

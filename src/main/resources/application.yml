@@ -29,7 +29,7 @@ spring:
         request.timeout.ms: 5000
         delivery.timeout.ms: 10000
     admin:
-      # EventsTopic creates topics instead, so the app can start while Kafka is down.
+      # KafkaTopic creates topics instead, so the app can start while Kafka is down.
       auto-create: false
       operation-timeout: 5s
       properties:
@@ -67,7 +67,9 @@ relay:
     enabled: true
     poll-interval: 500ms
   kafka:
-    partitions: 3
+    events-partitions: 3
+    # More than events, because each partition sends to one endpoint at a time.
+    deliveries-partitions: 6
     replicas: ${RELAY_KAFKA_REPLICAS:1}
   endpoints:
     allow-http: ${RELAY_ALLOW_HTTP_ENDPOINTS:false}

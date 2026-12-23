@@ -1,5 +1,6 @@
 package dev.relay.ingest;
 
+import dev.relay.common.messaging.Topics;
 import dev.relay.ingest.OutboxRepository.OutboxRow;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -96,7 +97,7 @@ class OutboxPublisher {
   /** The tenant ID is the key, so one tenant's events share a partition and stay in order. */
   private CompletableFuture<?> send(EventMessage message) {
     return kafka.send(
-        EventMessage.TOPIC, message.tenantId().toString(), json.writeValueAsString(message));
+        Topics.EVENTS, message.tenantId().toString(), json.writeValueAsString(message));
   }
 
   private record PendingSend(OutboxRow row, CompletableFuture<?> result) {}

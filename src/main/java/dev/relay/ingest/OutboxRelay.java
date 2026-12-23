@@ -1,5 +1,6 @@
 package dev.relay.ingest;
 
+import dev.relay.common.messaging.KafkaTopic;
 import dev.relay.ingest.OutboxPublisher.BatchResult;
 import java.util.HashSet;
 import java.util.Set;
@@ -14,12 +15,12 @@ class OutboxRelay {
 
   private static final Logger log = LoggerFactory.getLogger(OutboxRelay.class);
 
-  private final EventsTopic topic;
+  private final KafkaTopic topic;
   private final OutboxPublisher publisher;
   private volatile boolean failing;
 
-  OutboxRelay(EventsTopic topic, OutboxPublisher publisher) {
-    this.topic = topic;
+  OutboxRelay(KafkaTopic eventsTopic, OutboxPublisher publisher) {
+    this.topic = eventsTopic;
     this.publisher = publisher;
   }
 

@@ -1,35 +1,29 @@
-package dev.relay.ingest;
+package dev.relay.common.messaging;
 
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.common.config.TopicConfig;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.kafka.core.KafkaAdmin;
-import org.springframework.stereotype.Component;
 
 /**
- * Creates the events topic when Kafka is first reachable, and again if it disappears. Spring
- * normally does this once at startup, and would never retry if Kafka was down at that moment.
+ * Creates a topic when Kafka is first reachable, and again if it disappears. Spring normally does
+ * this once at startup, and would never retry if Kafka was down at that moment.
  */
-@Component
-class EventsTopic {
+public class KafkaTopic {
 
   private final KafkaAdmin admin;
   private final NewTopic topic;
   private volatile boolean exists;
 
-  EventsTopic(
-      KafkaAdmin admin,
-      @Value("${relay.kafka.partitions}") int partitions,
-      @Value("${relay.kafka.replicas}") int replicas) {
+  KafkaTopic(KafkaAdmin admin, String name, int partitions, int replicas) {
     this.admin = admin;
-    this.topic = describe(partitions, replicas);
+    this.topic = describe(name, partitions, replicas);
   }
 
-  static NewTopic describe(int partitions, int replicas) {
-    // Kafka's default of 1 would let a broker confirm an event that no other broker has yet.
+  static NewTopic describe(String name, int partitions, int replicas) {
+    // Kafka's default of 1 would let a broker confirm a message that no other broker has yet.
     int minInSync = Math.max(1, replicas - 1);
-    return TopicBuilder.name(EventMessage.TOPIC)
+    return TopicBuilder.name(name)
         .partitions(partitions)
         .replicas(replicas)
         .config(TopicConfig.MIN_IN_SYNC_REPLICAS_CONFIG, String.valueOf(minInSync))
@@ -37,7 +31,7 @@ class EventsTopic {
   }
 
   /** Throws when Kafka can't be reached. */
-  void ensureExists() {
+  public void ensureExists() {
     if (!exists) {
       admin.createOrModifyTopics(topic);
       exists = true;
@@ -45,7 +39,7 @@ class EventsTopic {
   }
 
   /** Asks Kafka again instead of trusting what was true before. */
-  void recheck() {
+  public void recheck() {
     exists = false;
     ensureExists();
   }
