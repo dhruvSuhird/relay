@@ -22,8 +22,6 @@ import tools.jackson.databind.json.JsonMapper;
 class DeliveryWorker {
 
   private static final Logger log = LoggerFactory.getLogger(DeliveryWorker.class);
-  private static final SendResult SKIPPED =
-      new SendResult(null, "Not sent, because the endpoint keeps failing", null);
 
   private final DeliveryStore deliveries;
   private final EndpointDirectory endpoints;
@@ -67,9 +65,7 @@ class DeliveryWorker {
       }
       case SKIP -> {
         // Uses up an attempt. Otherwise deliveries to an endpoint that is gone would never end.
-        deliveries
-            .claim(message.deliveryId())
-            .ifPresent(claim -> deliveries.finish(claim, SKIPPED));
+        deliveries.skip(message.deliveryId(), "Not sent, because the endpoint keeps failing");
         return Optional.empty();
       }
     }

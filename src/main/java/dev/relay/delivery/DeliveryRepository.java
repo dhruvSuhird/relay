@@ -130,7 +130,7 @@ class DeliveryRepository {
         .list();
   }
 
-  /** Ends the claim. The caller holds the row's lock and has checked that the claim is its own. */
+  /** Ends an attempt. The caller holds the row's lock. */
   void release(
       UUID id, DeliveryStatus status, SendResult result, Instant nextRetryAt, Instant now) {
     jdbc.sql(

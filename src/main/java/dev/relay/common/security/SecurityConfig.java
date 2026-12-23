@@ -80,7 +80,12 @@ class SecurityConfig {
         // Viewers get a short list, so a new URL is closed to them until someone adds it here.
         .authorizeHttpRequests(rules ->
             rules
-                .requestMatchers(HttpMethod.GET, "/v1/endpoints/**", "/v1/deliveries/**")
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/v1/endpoints",
+                    "/v1/endpoints/*",
+                    "/v1/deliveries",
+                    "/v1/deliveries/*/attempts")
                 .hasAnyRole(OWNER, VIEWER)
                 .anyRequest()
                 .hasRole(OWNER))

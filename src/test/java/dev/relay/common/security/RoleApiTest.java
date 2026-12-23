@@ -61,6 +61,7 @@ class RoleApiTest {
     assertThat(others).allSatisfy(url -> assertThat(call(viewer, url).status()).isEqualTo(403));
     assertThat(call(viewer, "POST /v1/not-there-yet").status()).isEqualTo(403);
     assertThat(call(viewer, "GET /v1/not-there-yet").status()).isEqualTo(403);
+    assertThat(call(viewer, "GET /v1/endpoints/{id}/not-there-yet").status()).isEqualTo(403);
   }
 
   @Test

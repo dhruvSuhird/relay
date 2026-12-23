@@ -30,6 +30,8 @@ spring:
       acks: all
       properties:
         enable.idempotence: true
+        # Send at once. The default waits 5 ms for more messages, and fan-out would do that per event.
+        linger.ms: 0
         # Short limits, because the relay holds a database connection while it waits.
         max.block.ms: 5000
         request.timeout.ms: 5000

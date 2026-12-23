@@ -76,17 +76,34 @@ class DeliveryStore {
     if (current == null) {
       return;
     }
-    deliveries.addAttempt(claim.deliveryId(), result, claim.claimedAt());
-    Instant now = clock.instant();
     if (result.succeeded()) {
-      deliveries.release(claim.deliveryId(), DeliveryStatus.SUCCEEDED, result, null, now);
-      return;
+      deliveries.addAttempt(claim.deliveryId(), result, claim.claimedAt());
+      deliveries.release(
+          claim.deliveryId(), DeliveryStatus.SUCCEEDED, result, null, clock.instant());
+    } else {
+      fail(claim.deliveryId(), current.attemptsThisRound(), result, claim.claimedAt());
     }
-    Instant nextRetry =
-        retries.pauseAfter(current.attemptsThisRound() + 1).map(now::plus).orElse(null);
+  }
+
+  /** Uses up an attempt without sending anything. */
+  @Transactional
+  public void skip(UUID deliveryId, String reason) {
+    lockIfPending(deliveryId)
+        .ifPresent(current ->
+            fail(
+                deliveryId,
+                current.attemptsThisRound(),
+                new SendResult(null, reason, null),
+                clock.instant()));
+  }
+
+  private void fail(UUID deliveryId, int attemptsBefore, SendResult result, Instant attemptedAt) {
+    deliveries.addAttempt(deliveryId, result, attemptedAt);
+    Instant now = clock.instant();
+    Instant nextRetry = retries.pauseAfter(attemptsBefore + 1).map(now::plus).orElse(null);
     DeliveryStatus status =
         nextRetry == null ? DeliveryStatus.DEAD : DeliveryStatus.RETRY_SCHEDULED;
-    deliveries.release(claim.deliveryId(), status, result, nextRetry, now);
+    deliveries.release(deliveryId, status, result, nextRetry, now);
   }
 
   /** Gives up without an attempt. */

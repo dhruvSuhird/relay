@@ -22,8 +22,8 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
-import java.util.stream.IntStream;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.errors.TimeoutException;
@@ -150,9 +150,7 @@ class OutboxRelayApiTest {
     try {
       assertThat(api.postEvent(tenant.key(), "order-42", ORDER).status()).isEqualTo(202);
       // Kafka's admin client sometimes waits until Kafka is back, so don't wait for the end.
-      CompletableFuture.runAsync(relay::drain)
-          .completeOnTimeout(null, 12, TimeUnit.SECONDS)
-          .join();
+      CompletableFuture.runAsync(relay::drain).completeOnTimeout(null, 12, TimeUnit.SECONDS).join();
       assertThat(unpublished(tenant)).isEqualTo(1);
     } finally {
       docker.unpauseContainerCmd(kafka.getContainerId()).exec();
