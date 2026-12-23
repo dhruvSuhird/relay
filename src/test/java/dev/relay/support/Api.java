@@ -21,6 +21,8 @@ public class Api {
   public static final String ADMIN_KEY = "test-admin-key-0123456789-0123456789";
   public static final String ENCRYPTION_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
 
+  public static final String JWT_KEY = "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=";
+
   private final MockMvc mvc;
   private final JsonMapper json;
 
@@ -55,13 +57,20 @@ public class Api {
     return send(HttpMethod.DELETE, key, path, null);
   }
 
+  /** What the admin API accepts. The admin key itself only works for getting this. */
+  public String adminToken() {
+    Response response = post(ADMIN_KEY, "/admin/token", null);
+    assertThat(response.status()).as(response.text()).isEqualTo(200);
+    return response.string("/token");
+  }
+
   /** Without a body, for tests that only care about access. */
   public Response call(HttpMethod method, String key, String path) {
     return send(method, key, path, null);
   }
 
   public Tenant createTenant() {
-    Response response = post(ADMIN_KEY, "/admin/tenants", "{\"name\": \"Acme\"}");
+    Response response = post(adminToken(), "/admin/tenants", "{\"name\": \"Acme\"}");
     assertThat(response.status()).as(response.text()).isEqualTo(201);
     return new Tenant(
         UUID.fromString(response.string("/tenant/id")),

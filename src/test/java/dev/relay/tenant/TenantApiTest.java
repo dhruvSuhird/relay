@@ -17,7 +17,7 @@ class TenantApiTest {
 
   @Test
   void createsATenantWithItsFirstKey() {
-    var response = api.post(Api.ADMIN_KEY, "/admin/tenants", "{\"name\": \"Acme\"}");
+    var response = api.post(api.adminToken(), "/admin/tenants", "{\"name\": \"Acme\"}");
 
     assertThat(response.status()).isEqualTo(201);
     assertThat(response.string("/tenant/name")).isEqualTo("Acme");
@@ -30,7 +30,7 @@ class TenantApiTest {
   @ParameterizedTest
   @ValueSource(strings = {"{}", "{\"name\": \"  \"}", "{\"name\": \"a\\u0000b\"}"})
   void refusesAMissingOrInvalidName(String body) {
-    var response = api.post(Api.ADMIN_KEY, "/admin/tenants", body);
+    var response = api.post(api.adminToken(), "/admin/tenants", body);
 
     assertThat(response.status()).isEqualTo(400);
     assertThat(response.raw().getContentType()).isEqualTo("application/problem+json");
@@ -41,7 +41,7 @@ class TenantApiTest {
   void refusesANameOver100Characters() {
     String body = "{\"name\": \"" + "a".repeat(101) + "\"}";
 
-    assertThat(api.post(Api.ADMIN_KEY, "/admin/tenants", body).status()).isEqualTo(400);
+    assertThat(api.post(api.adminToken(), "/admin/tenants", body).status()).isEqualTo(400);
   }
 
   @Test
@@ -49,7 +49,7 @@ class TenantApiTest {
     int before = tenantCount();
 
     var response =
-        api.postAccepting("text/plain", Api.ADMIN_KEY, "/admin/tenants", "{\"name\": \"Acme\"}");
+        api.postAccepting("text/plain", api.adminToken(), "/admin/tenants", "{\"name\": \"Acme\"}");
 
     assertThat(response.status()).isEqualTo(406);
     assertThat(tenantCount()).isEqualTo(before);
@@ -61,8 +61,8 @@ class TenantApiTest {
     var middle = api.createTenant();
     var newest = api.createTenant();
 
-    var firstPage = api.get(Api.ADMIN_KEY, "/admin/tenants?page=0&size=1");
-    var secondPage = api.get(Api.ADMIN_KEY, "/admin/tenants?page=1&size=1");
+    var firstPage = api.get(api.adminToken(), "/admin/tenants?page=0&size=1");
+    var secondPage = api.get(api.adminToken(), "/admin/tenants?page=1&size=1");
 
     assertThat(firstPage.size("/items")).isEqualTo(1);
     assertThat(firstPage.string("/items/0/id")).isEqualTo(newest.id().toString());
@@ -73,7 +73,7 @@ class TenantApiTest {
   @ParameterizedTest
   @ValueSource(strings = {"page=-1", "page=30000000&size=100", "size=0", "size=101", "page=abc"})
   void refusesInvalidPaging(String query) {
-    assertThat(api.get(Api.ADMIN_KEY, "/admin/tenants?" + query).status()).isEqualTo(400);
+    assertThat(api.get(api.adminToken(), "/admin/tenants?" + query).status()).isEqualTo(400);
   }
 
   @Test
@@ -81,10 +81,10 @@ class TenantApiTest {
     var tenant = api.createTenant();
 
     var response =
-        api.patch(Api.ADMIN_KEY, "/admin/tenants/" + tenant.id(), "{\"name\": \"Globex\"}");
+        api.patch(api.adminToken(), "/admin/tenants/" + tenant.id(), "{\"name\": \"Globex\"}");
 
     assertThat(response.status()).isEqualTo(200);
-    var saved = api.get(Api.ADMIN_KEY, "/admin/tenants/" + tenant.id());
+    var saved = api.get(api.adminToken(), "/admin/tenants/" + tenant.id());
     assertThat(saved.string("/name")).isEqualTo("Globex");
     assertThat(saved.string("/status")).isEqualTo("ACTIVE");
   }
@@ -94,7 +94,8 @@ class TenantApiTest {
     var tenant = api.createTenant();
 
     assertThat(
-            api.patch(Api.ADMIN_KEY, "/admin/tenants/" + tenant.id(), "{\"name\": \" \"}").status())
+            api.patch(api.adminToken(), "/admin/tenants/" + tenant.id(), "{\"name\": \" \"}")
+                .status())
         .isEqualTo(400);
   }
 
@@ -103,10 +104,10 @@ class TenantApiTest {
     var tenant = api.createTenant();
     String path = "/admin/tenants/" + tenant.id();
 
-    api.patch(Api.ADMIN_KEY, path, "{\"status\": \"SUSPENDED\"}");
+    api.patch(api.adminToken(), path, "{\"status\": \"SUSPENDED\"}");
     assertThat(api.get(tenant.key(), "/v1/endpoints").status()).isEqualTo(401);
 
-    api.patch(Api.ADMIN_KEY, path, "{\"status\": \"ACTIVE\"}");
+    api.patch(api.adminToken(), path, "{\"status\": \"ACTIVE\"}");
     assertThat(api.get(tenant.key(), "/v1/endpoints").status()).isEqualTo(200);
   }
 
@@ -114,16 +115,16 @@ class TenantApiTest {
   void unknownTenantIsNotFound() {
     String path = "/admin/tenants/" + UUID.randomUUID();
 
-    assertThat(api.get(Api.ADMIN_KEY, path).status()).isEqualTo(404);
-    assertThat(api.patch(Api.ADMIN_KEY, path, "{}").status()).isEqualTo(404);
+    assertThat(api.get(api.adminToken(), path).status()).isEqualTo(404);
+    assertThat(api.patch(api.adminToken(), path, "{}").status()).isEqualTo(404);
   }
 
   @Test
   void malformedIdIsABadRequest() {
-    assertThat(api.get(Api.ADMIN_KEY, "/admin/tenants/123").status()).isEqualTo(400);
+    assertThat(api.get(api.adminToken(), "/admin/tenants/123").status()).isEqualTo(400);
   }
 
   private int tenantCount() {
-    return api.get(Api.ADMIN_KEY, "/admin/tenants").body().at("/totalItems").asInt();
+    return api.get(api.adminToken(), "/admin/tenants").body().at("/totalItems").asInt();
   }
 }

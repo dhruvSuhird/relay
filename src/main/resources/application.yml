@@ -95,6 +95,7 @@ relay:
   # The empty defaults fail validation at startup, so a missing key is never silent.
   admin-key: ${RELAY_ADMIN_KEY:}
   encryption-key: ${RELAY_ENCRYPTION_KEY:}
+  jwt-key: ${RELAY_JWT_KEY:}
   outbox:
     enabled: true
     poll-interval: 500ms

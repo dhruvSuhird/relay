@@ -18,6 +18,7 @@ import org.springframework.context.annotation.Import;
     properties = {
       "relay.admin-key=" + Api.ADMIN_KEY,
       "relay.encryption-key=" + Api.ENCRYPTION_KEY,
+      "relay.jwt-key=" + Api.JWT_KEY,
       "relay.endpoints.allow-http=false",
       // Tests publish when they choose to, not on a timer.
       "relay.outbox.enabled=false",
