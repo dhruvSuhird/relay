@@ -17,6 +17,8 @@ import dev.relay.support.Messages;
 import dev.relay.support.Subscribers;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -26,6 +28,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import org.apache.kafka.common.errors.TimeoutException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,6 +55,8 @@ class RetrySchedulerApiTest {
   @Autowired RetryPublisher publisher;
   @Autowired DeliveryRepository repository;
   @Autowired DeliveryStore store;
+  @Autowired DeliveryProperties properties;
+  @Autowired RetryPolicy retries;
   @Autowired KafkaTopic deliveriesTopic;
   @Autowired KafkaTopic deadLetterTopic;
   @Autowired KafkaContainer kafka;
@@ -174,6 +179,27 @@ class RetrySchedulerApiTest {
     assertThat(attempts.string("/items/0/error")).contains("unknown");
     scheduler.queueDueRetries();
     assertThat(queued()).containsExactly(lost.toString());
+  }
+
+  /** A worker that was only very slow must not overwrite what has happened since. */
+  @Test
+  void aResultThatComesTooLateIsIgnored() {
+    UUID delivery = deliveries.add(tenant, endpoint);
+    Instant longAgo = clock.instant().minusSeconds(40);
+    var slowWorker =
+        new DeliveryStore(repository, properties, retries, Clock.fixed(longAgo, ZoneOffset.UTC));
+    var claim = inTransaction(() -> slowWorker.claim(delivery)).orElseThrow();
+    scheduler.recoverLostDeliveries();
+
+    store.finish(claim, new SendResult(200, null, 40_000L));
+    store.abandon(claim, "The endpoint was paused");
+
+    assertThat(deliveries.status(delivery)).isEqualTo("RETRY_SCHEDULED");
+    assertThat(deliveries.attempts(delivery)).isEqualTo(1);
+  }
+
+  private <T> T inTransaction(Supplier<T> work) {
+    return new TransactionTemplate(transactions).execute(status -> work.get());
   }
 
   @Test
