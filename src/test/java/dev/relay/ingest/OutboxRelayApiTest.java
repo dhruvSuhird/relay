@@ -6,6 +6,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import dev.relay.common.messaging.KafkaTopic;
+import dev.relay.common.messaging.Topics;
 import dev.relay.support.Api;
 import dev.relay.support.ApiTest;
 import java.time.Clock;
@@ -52,7 +54,7 @@ class OutboxRelayApiTest {
   @Autowired KafkaContainer kafka;
   @Autowired PlatformTransactionManager transactions;
   @Autowired KafkaAdmin kafkaAdmin;
-  @Autowired EventsTopic topic;
+  @Autowired KafkaTopic eventsTopic;
   @Autowired OutboxRepository outbox;
   @Autowired Clock clock;
 
@@ -168,7 +170,7 @@ class OutboxRelayApiTest {
     api.postEvent(tenant.key(), "first", ORDER);
     relay.drain();
     try (var admin = AdminClient.create(kafkaAdmin.getConfigurationProperties())) {
-      admin.deleteTopics(List.of(EventMessage.TOPIC)).all().get();
+      admin.deleteTopics(List.of(Topics.EVENTS)).all().get();
     }
 
     api.postEvent(tenant.key(), "second", ORDER);
@@ -195,7 +197,7 @@ class OutboxRelayApiTest {
                 ? CompletableFuture.failedFuture(new TimeoutException("no leader"))
                 : CompletableFuture.completedFuture(null));
 
-    new OutboxRelay(topic, new OutboxPublisher(outbox, halfBroken, json, clock)).drain();
+    new OutboxRelay(eventsTopic, new OutboxPublisher(outbox, halfBroken, json, clock)).drain();
 
     assertThat(unpublished(healthy)).isZero();
     assertThat(unpublished(tenant)).isEqualTo(150);
@@ -245,7 +247,7 @@ class OutboxRelayApiTest {
     List<ConsumerRecord<String, String>> found = new ArrayList<>();
     try (var consumer = consumers.createConsumer("test-" + UUID.randomUUID(), "")) {
       var partitions =
-          consumer.partitionsFor(EventMessage.TOPIC).stream()
+          consumer.partitionsFor(Topics.EVENTS).stream()
               .map(p -> new TopicPartition(p.topic(), p.partition()))
               .toList();
       consumer.assign(partitions);

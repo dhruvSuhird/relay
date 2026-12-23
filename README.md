@@ -2,7 +2,7 @@
 
 A multi-tenant webhook delivery platform in Java 21 and Spring Boot. Apps send Relay an event, and Relay delivers it to every subscriber.
 
-**Status:** Milestone 2 of 8. Relay accepts events and publishes them to Kafka without losing any during an outage. Delivery to subscribers comes next; see [the plan](docs/PLAN.md).
+**Status:** Milestone 3 of 8. Relay accepts events and delivers them, signed, to every subscribed endpoint. Failed deliveries are recorded but not retried yet; see [the plan](docs/PLAN.md).
 
 ## Run it
 
@@ -45,6 +45,15 @@ curl localhost:8080/v1/events \
   -d '{"type": "order.created", "payload": {"orderId": 42}}'
 ```
 
+See what happened to it:
+
+```sh
+curl localhost:8080/v1/deliveries -H "Authorization: Bearer $API_KEY"
+curl localhost:8080/v1/deliveries/$DELIVERY_ID/attempts -H "Authorization: Bearer $API_KEY"
+```
+
+To deliver to a server on your own machine, set `RELAY_ALLOW_HTTP_ENDPOINTS=true` and `RELAY_ALLOW_PRIVATE_ADDRESSES=true` in `.env`. Never do this in production: it lets tenants reach your internal network.
+
 To see the event in Kafka:
 
 ```sh
@@ -54,6 +63,36 @@ docker compose exec -e KAFKA_HEAP_OPTS=-Xmx96m kafka \
 ```
 
 For Postman, import `postman/relay.postman_collection.json`, set the `adminKey` variable, and run the requests in order. The collection saves the new keys and IDs for you.
+
+## Receive a delivery
+
+Each delivery is a `POST` with this body:
+
+```json
+{"id": "01a2...", "type": "order.created", "createdAt": "2026-12-23T10:00:00Z", "payload": {"orderId": 42}}
+```
+
+| Header | Meaning |
+| --- | --- |
+| `Relay-Event-Id` | The event's ID. A repeated delivery has the same one, so ignore IDs you have already handled. |
+| `Relay-Timestamp` | When it was sent, in Unix seconds |
+| `Relay-Signature` | `v1=` and the HMAC-SHA256 of `<timestamp>.<body>` in hex, made with your signing secret |
+
+Check the signature on the raw body, before parsing it, and refuse old timestamps:
+
+```python
+import hashlib, hmac, time
+
+def is_from_relay(secret: str, headers, raw_body: bytes) -> bool:
+    timestamp = headers["Relay-Timestamp"]
+    if abs(time.time() - int(timestamp)) > 300:
+        return False
+    signed = timestamp.encode() + b"." + raw_body
+    expected = "v1=" + hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, headers["Relay-Signature"])
+```
+
+Answer with any 2xx status within 10 seconds. Anything else, including a redirect, counts as a failure.
 
 ## API
 
@@ -70,6 +109,8 @@ For Postman, import `postman/relay.postman_collection.json`, set the `adminKey` 
 | `PATCH /v1/endpoints/{id}` | Change the URL, event types or status | Tenant |
 | `DELETE /v1/endpoints/{id}` | Delete an endpoint | Tenant |
 | `POST /v1/events` | Send an event; needs an `Idempotency-Key` header | Tenant |
+| `GET /v1/deliveries` | List deliveries; filter with `?status=` | Tenant |
+| `GET /v1/deliveries/{id}/attempts` | List every attempt for one delivery | Tenant |
 
 Lists take `page` (from 0) and `size` (up to 100). Errors use the RFC 7807 problem format.
 

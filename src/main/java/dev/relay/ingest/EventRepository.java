@@ -61,5 +61,18 @@ class EventRepository {
         .single();
   }
 
+  EventContent read(UUID id) {
+    return jdbc.sql(
+            "SELECT id, type, created_at, payload::text AS payload FROM events WHERE id = :id")
+        .param("id", id)
+        .query((row, n) ->
+            new EventContent(
+                row.getObject("id", UUID.class),
+                row.getString("type"),
+                row.getObject("created_at", OffsetDateTime.class).toInstant(),
+                row.getString("payload")))
+        .single();
+  }
+
   record StoredEvent(UUID id, String type, Instant createdAt, boolean sameContent) {}
 }

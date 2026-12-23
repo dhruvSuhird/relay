@@ -235,45 +235,6 @@
             ],
             "url": "{{baseUrl}}/v1/endpoints/{{endpointId}}"
           }
-        },
-        {
-          "name": "Pause endpoint",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{apiKey}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{baseUrl}}/v1/endpoints/{{endpointId}}",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"status\": \"PAUSED\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Delete endpoint",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{apiKey}}"
-              }
-            ],
-            "url": "{{baseUrl}}/v1/endpoints/{{endpointId}}"
-          }
         }
       ]
     },
@@ -371,6 +332,107 @@
           }
         }
       ]
+    },
+    {
+      "name": "Deliveries",
+      "item": [
+        {
+          "name": "List deliveries",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{apiKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/deliveries"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "// Empty until an event matches an active endpoint, so send one first.",
+                  "if (body.items.length) pm.collectionVariables.set('deliveryId', body.items[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List failed deliveries",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{apiKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/deliveries?status=RETRY_SCHEDULED"
+          }
+        },
+        {
+          "name": "List attempts",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{apiKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/deliveries/{{deliveryId}}/attempts"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Clean up",
+      "item": [
+        {
+          "name": "Pause endpoint",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{apiKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/endpoints/{{endpointId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"PAUSED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete endpoint",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{apiKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/endpoints/{{endpointId}}"
+          }
+        }
+      ]
     }
   ],
   "variable": [
@@ -396,6 +458,10 @@
     },
     {
       "key": "endpointId",
+      "value": ""
+    },
+    {
+      "key": "deliveryId",
       "value": ""
     }
   ]

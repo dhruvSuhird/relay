@@ -1,6 +1,7 @@
 package dev.relay.ingest;
 
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -11,5 +12,11 @@ import java.util.UUID;
  */
 public record EventMessage(UUID eventId, UUID tenantId, String type, Instant createdAt) {
 
-  public static final String TOPIC = "relay.events";
+  /** Turns an incomplete message into a parse error instead of a surprise later on. */
+  public EventMessage {
+    Objects.requireNonNull(eventId);
+    Objects.requireNonNull(tenantId);
+    Objects.requireNonNull(type);
+    Objects.requireNonNull(createdAt);
+  }
 }
