@@ -96,13 +96,13 @@ class DeliveryRepository {
         .update();
   }
 
-  /** Only while it is waiting: the same message may have arrived twice. */
+  /** The caller holds the row's lock and has checked that it is waiting. */
   void postpone(UUID id, Instant until, Instant now) {
     jdbc.sql(
             """
             UPDATE deliveries
             SET status = 'RETRY_SCHEDULED', next_retry_at = :until, updated_at = :now
-            WHERE id = :id AND status = 'PENDING'
+            WHERE id = :id
             """)
         .param("until", utc(until))
         .param("now", utc(now))

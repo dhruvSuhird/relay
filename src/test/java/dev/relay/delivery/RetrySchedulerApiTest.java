@@ -119,6 +119,29 @@ class RetrySchedulerApiTest {
         .containsExactlyInAnyOrderElementsOf(all.stream().map(UUID::toString).toList());
   }
 
+  /**
+   * A worker can read the message before the scheduler has saved PENDING. If putting the delivery
+   * back did nothing then, no message and no due time would be left, and it would be lost.
+   */
+  @Test
+  void aDeliveryPutBackWhileItIsBeingQueuedIsNotLost() throws Exception {
+    UUID delivery = failed(OVERDUE);
+    var putBack = new CompletableFuture<Void>();
+
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(status -> {
+          publisher.queueDueRetries(Set.of(), Set.of());
+          CompletableFuture.runAsync(() -> store.postpone(delivery))
+              .whenComplete((done, e) -> putBack.complete(null));
+          // Long enough for the other thread to reach the row.
+          putBack.completeOnTimeout(null, 500, TimeUnit.MILLISECONDS).join();
+        });
+
+    await()
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(() -> assertThat(deliveries.status(delivery)).isEqualTo("RETRY_SCHEDULED"));
+  }
+
   /** Otherwise a tenant that can't send faster would have its backlog circle through Kafka. */
   @Test
   void aLargeBacklogIsQueuedInPartsAndDoesNotHoldUpOtherTenants() {
@@ -270,10 +293,12 @@ class RetrySchedulerApiTest {
     var docker = kafka.getDockerClient();
     docker.pauseContainerCmd(kafka.getContainerId()).exec();
     try {
-      // Together, as in the running app, because each one waits for its timeouts.
+      // Together, as in the running app, because each one waits for its timeouts. Kafka's admin
+      // client sometimes waits until Kafka is back, so don't wait for the end of both.
       CompletableFuture.allOf(
               CompletableFuture.runAsync(scheduler::queueDueRetries),
               CompletableFuture.runAsync(scheduler::sendDeadLetters))
+          .completeOnTimeout(null, 12, TimeUnit.SECONDS)
           .join();
       assertThat(deliveries.status(delivery)).isEqualTo("RETRY_SCHEDULED");
       assertThat(deliveries.attempts(delivery)).isEqualTo(1);

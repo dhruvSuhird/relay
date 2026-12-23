@@ -101,7 +101,7 @@ relay:
     poll-interval: 500ms
   kafka:
     events-partitions: 3
-    # More than events, because each partition sends to one endpoint at a time.
+    # One event can become many deliveries, so this topic gets more.
     deliveries-partitions: 6
     dead-letter-partitions: 3
     replicas: ${RELAY_KAFKA_REPLICAS:1}

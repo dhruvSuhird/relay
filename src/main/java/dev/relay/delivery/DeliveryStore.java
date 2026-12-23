@@ -44,11 +44,7 @@ class DeliveryStore {
    */
   @Transactional
   public Optional<Claim> claim(UUID deliveryId) {
-    Current current =
-        deliveries
-            .findAndLock(deliveryId)
-            .filter(c -> c.status() == DeliveryStatus.PENDING)
-            .orElse(null);
+    Current current = lockIfPending(deliveryId).orElse(null);
     if (current == null) {
       return Optional.empty();
     }
@@ -60,8 +56,18 @@ class DeliveryStore {
   /** Puts a delivery back for a moment, without using up an attempt. */
   @Transactional
   public void postpone(UUID deliveryId) {
-    Instant now = clock.instant();
-    deliveries.postpone(deliveryId, now.plus(POSTPONED_BY), now);
+    if (lockIfPending(deliveryId).isPresent()) {
+      Instant now = clock.instant();
+      deliveries.postpone(deliveryId, now.plus(POSTPONED_BY), now);
+    }
+  }
+
+  /**
+   * Locking comes first on purpose. The retry scheduler sends the message to Kafka shortly before
+   * it saves PENDING, so a statement that looks for PENDING without waiting could miss the row.
+   */
+  private Optional<Current> lockIfPending(UUID deliveryId) {
+    return deliveries.findAndLock(deliveryId).filter(c -> c.status() == DeliveryStatus.PENDING);
   }
 
   @Transactional
