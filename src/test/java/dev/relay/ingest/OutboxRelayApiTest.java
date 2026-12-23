@@ -6,10 +6,12 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import dev.relay.common.messaging.BatchSender;
 import dev.relay.common.messaging.KafkaTopic;
 import dev.relay.common.messaging.Topics;
 import dev.relay.support.Api;
 import dev.relay.support.ApiTest;
+import dev.relay.support.Messages;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -23,13 +25,11 @@ import java.util.concurrent.Executors;
 import java.util.stream.IntStream;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.TimeoutException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -50,7 +50,7 @@ class OutboxRelayApiTest {
   @Autowired JsonMapper json;
   @Autowired OutboxRelay relay;
   @Autowired OutboxPublisher publisher;
-  @Autowired ConsumerFactory<String, String> consumers;
+  @Autowired Messages messages;
   @Autowired KafkaContainer kafka;
   @Autowired PlatformTransactionManager transactions;
   @Autowired KafkaAdmin kafkaAdmin;
@@ -73,14 +73,14 @@ class OutboxRelayApiTest {
 
     relay.drain();
 
-    var messages = messagesFor(tenant);
-    assertThat(messages).hasSize(1);
-    var body = json.readTree(messages.getFirst().value());
+    var published = messagesFor(tenant);
+    assertThat(published).hasSize(1);
+    var body = json.readTree(published.getFirst().value());
     assertThat(body.at("/eventId").asString()).isEqualTo(accepted.string("/id"));
     assertThat(body.at("/tenantId").asString()).isEqualTo(tenant.id().toString());
     assertThat(body.at("/type").asString()).isEqualTo("order.created");
     assertThat(body.at("/createdAt").asString()).isEqualTo(accepted.string("/createdAt"));
-    assertThat(messages.getFirst().value()).doesNotContain("orderId");
+    assertThat(published.getFirst().value()).doesNotContain("orderId");
     assertThat(unpublished(tenant)).isZero();
   }
 
@@ -132,7 +132,7 @@ class OutboxRelayApiTest {
 
     new TransactionTemplate(transactions)
         .executeWithoutResult(status -> {
-          assertThat(publisher.publishBatch(Set.of()).published()).isEqualTo(1);
+          assertThat(publisher.publishBatch(Set.of()).confirmed()).hasSize(1);
           status.setRollbackOnly();
         });
     assertThat(unpublished(tenant)).isEqualTo(1);
@@ -197,7 +197,9 @@ class OutboxRelayApiTest {
                 ? CompletableFuture.failedFuture(new TimeoutException("no leader"))
                 : CompletableFuture.completedFuture(null));
 
-    new OutboxRelay(eventsTopic, new OutboxPublisher(outbox, halfBroken, json, clock)).drain();
+    new OutboxRelay(
+            eventsTopic, new OutboxPublisher(outbox, new BatchSender(halfBroken, json), clock))
+        .drain();
 
     assertThat(unpublished(healthy)).isZero();
     assertThat(unpublished(tenant)).isEqualTo(150);
@@ -238,29 +240,11 @@ class OutboxRelayApiTest {
         "SELECT id::text FROM events WHERE tenant_id = ?", String.class, owner.id());
   }
 
-  private List<String> eventIds(List<ConsumerRecord<String, String>> messages) {
-    return messages.stream().map(m -> json.readTree(m.value()).at("/eventId").asString()).toList();
+  private List<String> eventIds(List<ConsumerRecord<String, String>> records) {
+    return records.stream().map(m -> json.readTree(m.value()).at("/eventId").asString()).toList();
   }
 
-  /** Reads the whole topic and keeps this tenant's messages, found by their key. */
   private List<ConsumerRecord<String, String>> messagesFor(Api.Tenant owner) {
-    List<ConsumerRecord<String, String>> found = new ArrayList<>();
-    try (var consumer = consumers.createConsumer("test-" + UUID.randomUUID(), "")) {
-      var partitions =
-          consumer.partitionsFor(Topics.EVENTS).stream()
-              .map(p -> new TopicPartition(p.topic(), p.partition()))
-              .toList();
-      consumer.assign(partitions);
-      consumer.seekToBeginning(partitions);
-      var ends = consumer.endOffsets(partitions);
-      while (partitions.stream().anyMatch(p -> consumer.position(p) < ends.get(p))) {
-        for (var message : consumer.poll(Duration.ofMillis(200))) {
-          if (owner.id().toString().equals(message.key())) {
-            found.add(message);
-          }
-        }
-      }
-    }
-    return found;
+    return messages.withKey(Topics.EVENTS, owner.id());
   }
 }

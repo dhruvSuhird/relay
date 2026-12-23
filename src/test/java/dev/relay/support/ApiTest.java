@@ -33,5 +33,5 @@ import org.springframework.context.annotation.Import;
       "spring.kafka.producer.properties.delivery.timeout.ms=3000"
     })
 @AutoConfigureMockMvc
-@Import({ContainersTestConfiguration.class, Api.class, Subscribers.class})
+@Import({ContainersTestConfiguration.class, Api.class, Subscribers.class, Messages.class})
 public @interface ApiTest {}
