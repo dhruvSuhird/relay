@@ -91,7 +91,7 @@ relay/
 | --- | --- | --- |
 | `relay.events` | tenant ID | New events from the outbox relay |
 | `relay.deliveries` | endpoint ID | One message per event per endpoint, kept in order per endpoint |
-| `relay.dead-letter` | endpoint ID | Deliveries that used up all retries |
+| `relay.dead-letter` | endpoint ID | Deliveries that Relay has given up on |
 
 ## Data model and API
 

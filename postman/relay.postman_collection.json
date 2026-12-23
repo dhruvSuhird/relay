@@ -387,6 +387,19 @@
             ],
             "url": "{{baseUrl}}/v1/deliveries/{{deliveryId}}/attempts"
           }
+        },
+        {
+          "name": "Replay (409 unless the delivery is DEAD)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{apiKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/deliveries/{{deliveryId}}/replay"
+          }
         }
       ]
     },
