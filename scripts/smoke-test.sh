@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Starts the Docker image with everything it needs and sends one event through it. The subscriber
+# fails the first time, so the event only arrives if the retry works too.
+#
+# Needs Docker, curl, jq, openssl and a jar (./mvnw package). Uses its own containers and keys, and
+# removes them at the end.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+export COMPOSE_PROJECT_NAME=relay-smoke COMPOSE_PROFILES=app
+export COMPOSE_FILE=docker-compose.yml:scripts/smoke-compose.yml
+RELAY_DB_PASSWORD=$(openssl rand -hex 16)
+RELAY_ADMIN_KEY=$(openssl rand -base64 32)
+RELAY_ENCRYPTION_KEY=$(openssl rand -base64 32)
+RELAY_JWT_KEY=$(openssl rand -base64 32)
+export RELAY_DB_PASSWORD RELAY_ADMIN_KEY RELAY_ENCRYPTION_KEY RELAY_JWT_KEY
+
+finish() {
+  local result=$?
+  if [ "$result" -ne 0 ]; then
+    echo "FAILED. The end of Relay's log:"
+    docker compose logs --no-log-prefix --tail 60 relay || true
+  fi
+  docker compose down --volumes --timeout 1 > /dev/null 2>&1 || true
+  exit "$result"
+}
+trap finish EXIT
+
+fail() {
+  echo "$1" >&2
+  exit 1
+}
+
+# post <url> <key> <body> [more curl arguments]
+post() {
+  curl -fsS -X POST "$1" -H "Authorization: Bearer $2" -H "Content-Type: application/json" \
+    -d "$3" "${@:4}"
+}
+
+echo "Starting Relay"
+docker compose --progress quiet up --build --detach --wait
+relay=http://$(docker compose port relay 8080)
+subscriber=http://$(docker compose port subscriber 8080)
+
+echo "Preparing a subscriber that answers 503 once and then 200"
+stub() {
+  post "$subscriber/__admin/mappings" none "$(jq -n --arg from "$1" --arg to "$2" --argjson status "$3" '{
+    scenarioName: "recovers", requiredScenarioState: $from, newScenarioState: $to,
+    request: {method: "POST", url: "/hooks"}, response: {status: $status}}')" > /dev/null
+}
+stub Started working 503
+stub working working 200
+
+echo "Creating a tenant and an endpoint"
+token=$(post "$relay/admin/token" "$RELAY_ADMIN_KEY" '' | jq -er .token)
+key=$(post "$relay/admin/tenants" "$token" '{"name": "Smoke test"}' | jq -er .apiKey.key)
+secret=$(post "$relay/v1/endpoints" "$key" \
+  '{"url": "http://subscriber:8080/hooks", "eventTypes": ["order.created"]}' | jq -er .signingSecret)
+
+echo "Sending an event"
+event=$(post "$relay/v1/events" "$key" '{"type": "order.created", "payload": {"orderId": 42}}' \
+  -H "Idempotency-Key: smoke-1" | jq -er .id)
+
+# The first retry comes after 5 to 10 seconds.
+delivery='{}'
+for _ in $(seq 60); do
+  delivery=$(curl -fsS "$relay/v1/deliveries" -H "Authorization: Bearer $key" | jq -c '.items[0] // {}')
+  [ "$(jq -r .status <<< "$delivery")" = SUCCEEDED ] && break
+  sleep 0.5
+done
+jq -e '.status == "SUCCEEDED" and .attemptCount == 2' <<< "$delivery" > /dev/null \
+  || fail "Expected a success on the second attempt, but got: $delivery"
+
+echo "Checking what the subscriber received"
+requests=$(curl -fsS "$subscriber/__admin/requests" | jq '[.requests[].request]')
+jq -e 'length == 2' <<< "$requests" > /dev/null || fail "Expected 2 requests, got $(jq length <<< "$requests")"
+for i in 0 1; do
+  header() { jq -r --arg name "$1" --argjson i "$i" '.[$i].headers[$name]' <<< "$requests"; }
+  body=$(jq -r --argjson i "$i" '.[$i].body' <<< "$requests")
+  [ "$(header Relay-Event-Id)" = "$event" ] || fail "Request $i has the wrong event ID"
+  [ "$(jq -c .payload <<< "$body")" = '{"orderId":42}' ] || fail "Request $i has the wrong payload"
+  expected=$(printf '%s.%s' "$(header Relay-Timestamp)" "$body" \
+    | openssl dgst -sha256 -hmac "$secret" | awk '{print $NF}')
+  [ "$(header Relay-Signature)" = "v1=$expected" ] || fail "Request $i has a wrong signature"
+done
+
+echo "PASSED: the event arrived on the second attempt with a correct signature"
