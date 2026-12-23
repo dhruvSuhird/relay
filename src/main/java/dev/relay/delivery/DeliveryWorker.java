@@ -6,6 +6,7 @@ import dev.relay.endpoint.DeliveryTarget;
 import dev.relay.endpoint.EndpointDirectory;
 import dev.relay.ingest.EventContent;
 import dev.relay.ingest.EventReader;
+import dev.relay.ratelimit.RateLimiter;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
@@ -26,6 +27,8 @@ class DeliveryWorker {
   private final EndpointDirectory endpoints;
   private final EventReader events;
   private final WebhookSender sender;
+  private final RateLimiter limiter;
+  private final EndpointBreakers breakers;
   private final JsonMapper json;
   private final Clock clock;
 
@@ -34,37 +37,81 @@ class DeliveryWorker {
       EndpointDirectory endpoints,
       EventReader events,
       WebhookSender sender,
+      RateLimiter limiter,
+      EndpointBreakers breakers,
       JsonMapper json,
       Clock clock) {
     this.deliveries = deliveries;
     this.endpoints = endpoints;
     this.events = events;
     this.sender = sender;
+    this.limiter = limiter;
+    this.breakers = breakers;
     this.json = json;
     this.clock = clock;
   }
 
-  void process(UUID deliveryId) {
-    Claim claim = deliveries.claim(deliveryId).orElse(null);
-    if (claim == null) {
-      return;
+  /**
+   * Claims a delivery if it may be sent now. The claim is saved before this returns.
+   *
+   * @return what is left to do, which takes as long as the subscriber needs; empty if nothing is
+   */
+  Optional<Runnable> prepare(DeliveryMessage message) {
+    switch (breakers.ask(message.endpointId())) {
+      case SEND -> {}
+      case WAIT -> {
+        deliveries.postpone(message.deliveryId());
+        return Optional.empty();
+      }
+      case SKIP -> {
+        // Uses up an attempt. Otherwise deliveries to an endpoint that is gone would never end.
+        deliveries.skip(message.deliveryId(), "Not sent, because the endpoint keeps failing");
+        return Optional.empty();
+      }
     }
-    // Looked up now rather than at fan-out, so a changed URL or a pause takes effect at once.
-    Optional<DeliveryTarget> target;
+    Optional<Claim> claim = Optional.empty();
     try {
-      target = endpoints.findTarget(claim.endpointId());
+      if (limiter.allowDelivery(message.tenantId())) {
+        claim = deliveries.claim(message.deliveryId());
+      } else {
+        deliveries.postpone(message.deliveryId());
+      }
+    } finally {
+      if (claim.isEmpty()) {
+        breakers.cancel(message.endpointId());
+      }
+    }
+    return claim.map(c -> () -> process(c));
+  }
+
+  private void process(Claim claim) {
+    UUID endpointId = claim.endpointId();
+    boolean sent = false;
+    try {
+      // Looked up now rather than at fan-out, so a changed URL or a pause takes effect at once.
+      DeliveryTarget target = endpoints.findTarget(endpointId).orElse(null);
+      if (target == null) {
+        deliveries.abandon(claim, "The endpoint was paused or deleted before sending");
+        return;
+      }
+      SendResult result = send(target, events.read(claim.eventId()));
+      boolean failing = breakers.record(endpointId, result.succeeded());
+      sent = true;
+      deliveries.finish(claim, result);
+      if (failing) {
+        endpoints.markFailing(endpointId);
+      } else if (result.succeeded() && target.failing()) {
+        endpoints.markRecovered(endpointId);
+      }
     } catch (SecretDecryptionException e) {
-      // Letting this escape would retry it forever and block every endpoint behind it.
-      log.error("Can't read the signing secret of endpoint {}", claim.endpointId(), e);
+      log.error("Can't read the signing secret of endpoint {}", endpointId, e);
       deliveries.finish(
           claim, new SendResult(null, "Relay could not read the endpoint's signing secret", 0L));
-      return;
+    } finally {
+      if (!sent) {
+        breakers.cancel(endpointId);
+      }
     }
-    if (target.isEmpty()) {
-      deliveries.abandon(claim, "The endpoint was paused or deleted before sending");
-      return;
-    }
-    deliveries.finish(claim, send(target.get(), events.read(claim.eventId())));
   }
 
   private SendResult send(DeliveryTarget target, EventContent event) {
@@ -78,7 +125,7 @@ class DeliveryWorker {
             "User-Agent", "Relay/1",
             "Relay-Event-Id", event.id().toString(),
             "Relay-Timestamp", String.valueOf(timestamp),
-            "Relay-Signature", WebhookSigner.sign(target.signingSecret(), timestamp, body));
+            "Relay-Signature", WebhookSigner.sign(target.signingSecrets(), timestamp, body));
     return sender.send(target.url(), headers, body);
   }
 

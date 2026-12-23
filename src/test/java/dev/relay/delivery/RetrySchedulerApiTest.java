@@ -17,6 +17,7 @@ import dev.relay.support.Messages;
 import dev.relay.support.Subscribers;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -50,6 +51,7 @@ class RetrySchedulerApiTest {
   @Autowired RetryScheduler scheduler;
   @Autowired RetryPublisher publisher;
   @Autowired DeliveryRepository repository;
+  @Autowired DeliveryStore store;
   @Autowired KafkaTopic deliveriesTopic;
   @Autowired KafkaTopic deadLetterTopic;
   @Autowired KafkaContainer kafka;
@@ -90,7 +92,14 @@ class RetrySchedulerApiTest {
 
   @Test
   void twoSchedulersAtOnceQueueEachRetryOnce() throws Exception {
-    List<UUID> all = deliveries.add(tenant, endpoint, 350);
+    List<UUID> all = new ArrayList<>();
+    List<UUID> endpoints = new ArrayList<>();
+    for (int i = 0; i < 6; i++) {
+      var owner = api.createTenant();
+      var target = subscribers.register(owner, "http://localhost:1/hooks", "order.created");
+      endpoints.add(target.id());
+      all.addAll(deliveries.add(owner, target, 60));
+    }
     all.forEach(id -> deliveries.scheduleRetry(id, OVERDUE));
     var barrier = new CyclicBarrier(2);
     Callable<Void> run =
@@ -106,8 +115,108 @@ class RetrySchedulerApiTest {
       }
     }
 
-    assertThat(queued())
+    assertThat(endpoints.stream().flatMap(id -> queued(id).stream()))
         .containsExactlyInAnyOrderElementsOf(all.stream().map(UUID::toString).toList());
+  }
+
+  /**
+   * A worker can read the message before the scheduler has saved PENDING. If putting the delivery
+   * back did nothing then, no message and no due time would be left, and it would be lost.
+   */
+  @Test
+  void aDeliveryPutBackWhileItIsBeingQueuedIsNotLost() throws Exception {
+    UUID delivery = failed(OVERDUE);
+    var putBack = new CompletableFuture<Void>();
+
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(status -> {
+          publisher.queueDueRetries(Set.of(), Set.of());
+          CompletableFuture.runAsync(() -> store.postpone(delivery))
+              .whenComplete((done, e) -> putBack.complete(null));
+          // Long enough for the other thread to reach the row.
+          putBack.completeOnTimeout(null, 500, TimeUnit.MILLISECONDS).join();
+        });
+
+    await()
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(() -> assertThat(deliveries.status(delivery)).isEqualTo("RETRY_SCHEDULED"));
+  }
+
+  /** Otherwise a tenant that can't send faster would have its backlog circle through Kafka. */
+  @Test
+  void aLargeBacklogIsQueuedInPartsAndDoesNotHoldUpOtherTenants() {
+    List<UUID> backlog = deliveries.add(tenant, endpoint, 450);
+    backlog.forEach(id -> deliveries.scheduleRetry(id, Duration.ofSeconds(-60)));
+    var other = api.createTenant();
+    var otherEndpoint = subscribers.register(other, "http://localhost:1/hooks", "order.created");
+    UUID behind = deliveries.add(other, otherEndpoint);
+    deliveries.scheduleRetry(behind, OVERDUE);
+
+    scheduler.queueDueRetries();
+
+    assertThat(queued()).hasSizeBetween(100, 200);
+    assertThat(deliveries.status(behind)).isEqualTo("PENDING");
+    int before = queued().size();
+    scheduler.queueDueRetries();
+    assertThat(queued()).hasSizeGreaterThan(before);
+  }
+
+  @Test
+  void findsADeliveryWhoseWorkerDied() {
+    UUID lost = deliveries.add(tenant, endpoint);
+    deliveries.claim(lost, Duration.ofSeconds(40));
+
+    scheduler.recoverLostDeliveries();
+
+    assertThat(deliveries.status(lost)).isEqualTo("RETRY_SCHEDULED");
+    var attempts = api.get(tenant.key(), "/v1/deliveries/" + lost + "/attempts");
+    assertThat(attempts.size("/items")).isEqualTo(1);
+    assertThat(attempts.string("/items/0/error")).contains("unknown");
+    scheduler.queueDueRetries();
+    assertThat(queued()).containsExactly(lost.toString());
+  }
+
+  @Test
+  void leavesADeliveryThatIsStillBeingSent() {
+    UUID sending = deliveries.add(tenant, endpoint);
+    deliveries.claim(sending, Duration.ofSeconds(20));
+
+    scheduler.recoverLostDeliveries();
+
+    assertThat(deliveries.status(sending)).isEqualTo("IN_FLIGHT");
+    assertThat(deliveries.attempts(sending)).isZero();
+  }
+
+  /** Otherwise a delivery that crashes Relay every time would be sent forever. */
+  @Test
+  void anAttemptLostWithItsWorkerCountsToo() {
+    UUID lost = deliveries.add(tenant, endpoint);
+    deliveries.setAttempts(lost, 9);
+    deliveries.claim(lost, Duration.ofSeconds(40));
+
+    scheduler.recoverLostDeliveries();
+
+    assertThat(deliveries.status(lost)).isEqualTo("DEAD");
+    assertThat(deliveries.attempts(lost)).isEqualTo(10);
+  }
+
+  @Test
+  void twoInstancesRecordALostAttemptOnce() throws Exception {
+    List<UUID> lost = deliveries.add(tenant, endpoint, 150);
+    lost.forEach(id -> deliveries.claim(id, Duration.ofSeconds(40)));
+
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      Callable<Void> run =
+          () -> {
+            scheduler.recoverLostDeliveries();
+            return null;
+          };
+      for (var result : pool.invokeAll(List.of(run, run))) {
+        result.get();
+      }
+    }
+
+    assertThat(lost).allMatch(id -> deliveries.attempts(id) == 1);
   }
 
   @Test
@@ -134,7 +243,7 @@ class RetrySchedulerApiTest {
 
     new TransactionTemplate(transactions)
         .executeWithoutResult(status -> {
-          publisher.queueDueRetries(Set.of());
+          publisher.queueDueRetries(Set.of(), Set.of());
           status.setRollbackOnly();
         });
     assertThat(deliveries.status(delivery)).isEqualTo("RETRY_SCHEDULED");
@@ -164,7 +273,8 @@ class RetrySchedulerApiTest {
         new RetryScheduler(
             deliveriesTopic,
             deadLetterTopic,
-            new RetryPublisher(repository, new BatchSender(halfBroken, json), clock));
+            new RetryPublisher(repository, new BatchSender(halfBroken, json), clock),
+            store);
 
     halfBrokenScheduler.queueDueRetries();
     halfBrokenScheduler.sendDeadLetters();
@@ -183,8 +293,13 @@ class RetrySchedulerApiTest {
     var docker = kafka.getDockerClient();
     docker.pauseContainerCmd(kafka.getContainerId()).exec();
     try {
-      scheduler.queueDueRetries();
-      scheduler.sendDeadLetters();
+      // Together, as in the running app, because each one waits for its timeouts. Kafka's admin
+      // client sometimes waits until Kafka is back, so don't wait for the end of both.
+      CompletableFuture.allOf(
+              CompletableFuture.runAsync(scheduler::queueDueRetries),
+              CompletableFuture.runAsync(scheduler::sendDeadLetters))
+          .completeOnTimeout(null, 12, TimeUnit.SECONDS)
+          .join();
       assertThat(deliveries.status(delivery)).isEqualTo("RETRY_SCHEDULED");
       assertThat(deliveries.attempts(delivery)).isEqualTo(1);
     } finally {
@@ -234,7 +349,11 @@ class RetrySchedulerApiTest {
   }
 
   private List<String> queued() {
-    return messages.withKey(Topics.DELIVERIES, endpoint.id()).stream()
+    return queued(endpoint.id());
+  }
+
+  private List<String> queued(UUID endpointId) {
+    return messages.withKey(Topics.DELIVERIES, endpointId).stream()
         .map(m -> json.readTree(m.value()).at("/deliveryId").asString())
         .toList();
   }

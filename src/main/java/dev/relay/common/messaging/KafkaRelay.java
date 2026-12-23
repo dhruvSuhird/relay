@@ -17,21 +17,22 @@ public class KafkaRelay {
 
   private final String what;
   private final KafkaTopic topic;
-  private final Function<Set<UUID>, BatchResult<?>> sendBatch;
   private volatile boolean failing;
 
   /**
    * @param what the kind of rows, for the log
-   * @param sendBatch sends the next rows, except those with the given keys
    */
-  public KafkaRelay(String what, KafkaTopic topic, Function<Set<UUID>, BatchResult<?>> sendBatch) {
+  public KafkaRelay(String what, KafkaTopic topic) {
     this.what = what;
     this.topic = topic;
-    this.sendBatch = sendBatch;
   }
 
-  /** Sends until nothing is left, or until Kafka can't be reached. */
-  public void drain() {
+  /**
+   * Sends until nothing is left, or until Kafka can't be reached.
+   *
+   * @param sendBatch sends the next rows, except those with the given keys
+   */
+  public void drain(Function<Set<UUID>, BatchResult<?>> sendBatch) {
     Exception failure = null;
     Set<UUID> skippedKeys = new HashSet<>();
     try {

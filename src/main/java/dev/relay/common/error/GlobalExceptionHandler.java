@@ -63,6 +63,15 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     return ProblemDetail.forStatusAndDetail(HttpStatus.CONTENT_TOO_LARGE, e.getMessage());
   }
 
+  @ExceptionHandler
+  ResponseEntity<ProblemDetail> handle(TooManyRequestsException e) {
+    // The header only allows whole seconds, and 0 would invite an immediate retry.
+    long seconds = e.waitTime().toSeconds() + 1;
+    return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+        .header(HttpHeaders.RETRY_AFTER, String.valueOf(seconds))
+        .body(ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, e.getMessage()));
+  }
+
   /** One answer for every kind of bad key, so callers can't learn which part was wrong. */
   @ExceptionHandler
   ResponseEntity<ProblemDetail> handle(AuthenticationException e) {

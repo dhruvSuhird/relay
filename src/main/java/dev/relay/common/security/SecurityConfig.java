@@ -1,13 +1,17 @@
 package dev.relay.common.security;
 
+import dev.relay.common.config.RelayProperties;
 import jakarta.servlet.DispatcherType;
+import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -19,14 +23,15 @@ import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /**
- * Three filter chains, tried in order. Admin and tenant keys are checked by different chains, so
- * one kind of key can never work on the other's URLs.
+ * Four filter chains, tried in order. Each accepts one kind of key or token, so none of them can
+ * ever work on the others' URLs.
  */
 @Configuration(proxyBeanMethods = false)
 class SecurityConfig {
 
   private static final String ADMIN = "PLATFORM_ADMIN";
   private static final String OWNER = "TENANT_OWNER";
+  private static final String VIEWER = "TENANT_VIEWER";
 
   private final HandlerExceptionResolver exceptionResolver;
 
@@ -36,34 +41,60 @@ class SecurityConfig {
   }
 
   @Bean
+  AdminTokens adminTokens(RelayProperties properties, Clock clock) {
+    return new AdminTokens(properties.jwtKeyBytes(), clock);
+  }
+
+  @Bean
   @Order(1)
-  SecurityFilterChain adminChain(HttpSecurity http, AdminKeyVerifier adminKeys) throws Exception {
-    return stateless(http.securityMatcher("/admin/**"))
+  SecurityFilterChain adminKeyChain(HttpSecurity http, AdminKeyVerifier adminKeys)
+      throws Exception {
+    return adminOnly(http.securityMatcher("/admin/token"), adminKeys::isAdminKey);
+  }
+
+  @Bean
+  @Order(2)
+  SecurityFilterChain adminChain(HttpSecurity http, AdminTokens tokens) throws Exception {
+    return adminOnly(http.securityMatcher("/admin/**"), tokens::isValid);
+  }
+
+  private SecurityFilterChain adminOnly(HttpSecurity http, Predicate<String> isValid)
+      throws Exception {
+    return stateless(http)
         .addFilterBefore(
             bearerKeys(key ->
-                adminKeys.isAdminKey(key)
-                    ? Optional.of(signedIn("admin", ADMIN))
-                    : Optional.empty()),
+                isValid.test(key) ? Optional.of(signedIn("admin", ADMIN)) : Optional.empty()),
             AuthorizationFilter.class)
         .authorizeHttpRequests(rules -> rules.anyRequest().hasRole(ADMIN))
         .build();
   }
 
   @Bean
-  @Order(2)
+  @Order(3)
   SecurityFilterChain tenantChain(HttpSecurity http, TenantAuthenticator tenants) throws Exception {
     return stateless(http.securityMatcher("/v1/**"))
         .addFilterBefore(
             bearerKeys(key ->
                 tenants.authenticate(key).map(principal -> signedIn(principal, principal.role()))),
             AuthorizationFilter.class)
-        .authorizeHttpRequests(rules -> rules.anyRequest().hasRole(OWNER))
+        // Viewers get a short list, so a new URL is closed to them until someone adds it here.
+        .authorizeHttpRequests(rules ->
+            rules
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/v1/endpoints",
+                    "/v1/endpoints/*",
+                    "/v1/deliveries",
+                    "/v1/deliveries/*/attempts")
+                .hasAnyRole(OWNER, VIEWER)
+                .anyRequest()
+                .hasRole(OWNER))
         .build();
   }
 
   /** Everything else is closed, so a new URL is private until someone opens it on purpose. */
   @Bean
-  @Order(3)
+  @Order(4)
   SecurityFilterChain defaultChain(HttpSecurity http) throws Exception {
     return stateless(http)
         .authorizeHttpRequests(rules ->

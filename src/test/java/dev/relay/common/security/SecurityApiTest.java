@@ -19,6 +19,7 @@ class SecurityApiTest {
   @ParameterizedTest
   @CsvSource({
     "/admin/tenants",
+    "/admin/token",
     "/v1/api-keys",
     "/v1/endpoints",
     "/v1/events",
@@ -56,9 +57,28 @@ class SecurityApiTest {
   }
 
   @Test
-  void theAdminKeyCannotUseTheTenantApi() {
-    assertThat(api.get(Api.ADMIN_KEY, "/admin/tenants").status()).isEqualTo(200);
+  void theAdminKeyOnlyGetsAToken() {
+    var response = api.post(Api.ADMIN_KEY, "/admin/token", null);
+
+    assertThat(response.status()).isEqualTo(200);
+    assertThat(response.raw().getHeader("Cache-Control")).contains("no-store");
+    assertThat(api.get(Api.ADMIN_KEY, "/admin/tenants").status()).isEqualTo(401);
     assertThat(api.get(Api.ADMIN_KEY, "/v1/endpoints").status()).isEqualTo(401);
+    assertThat(api.get(response.string("/token"), "/admin/tenants").status()).isEqualTo(200);
+  }
+
+  /** Otherwise a leaked token could be renewed forever. */
+  @Test
+  void aTokenCannotGetAnotherToken() {
+    assertThat(api.post(api.adminToken(), "/admin/token", null).status()).isEqualTo(401);
+  }
+
+  @Test
+  void neitherATenantKeyNorAnAdminTokenWorksInTheWrongPlace() {
+    var tenant = api.createTenant();
+
+    assertThat(api.post(tenant.key(), "/admin/token", null).status()).isEqualTo(401);
+    assertThat(api.get(api.adminToken(), "/v1/endpoints").status()).isEqualTo(401);
   }
 
   @Test

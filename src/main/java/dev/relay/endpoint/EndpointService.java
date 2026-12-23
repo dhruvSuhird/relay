@@ -1,8 +1,10 @@
 package dev.relay.endpoint;
 
+import dev.relay.common.config.RelayProperties;
 import dev.relay.common.crypto.SecretCipher;
 import dev.relay.common.error.NotFoundException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -19,27 +21,30 @@ class EndpointService {
   private final SigningSecretGenerator secrets;
   private final SecretCipher cipher;
   private final Clock clock;
+  private final Duration secretOverlap;
 
   EndpointService(
       EndpointRepository endpoints,
       EndpointUrlPolicy urlPolicy,
       SigningSecretGenerator secrets,
       SecretCipher cipher,
-      Clock clock) {
+      Clock clock,
+      RelayProperties properties) {
     this.endpoints = endpoints;
     this.urlPolicy = urlPolicy;
     this.secrets = secrets;
     this.cipher = cipher;
     this.clock = clock;
+    this.secretOverlap = properties.endpoints().secretOverlap();
   }
 
   @Transactional
-  public CreatedEndpoint create(UUID tenantId, String url, List<String> eventTypes) {
+  public EndpointWithSecret create(UUID tenantId, String url, List<String> eventTypes) {
     urlPolicy.check(url);
     Endpoint endpoint = new Endpoint(tenantId, url, distinct(eventTypes), clock.instant());
     String secret = secrets.generate();
     endpoint.setEncryptedSecret(cipher.encrypt(secret, endpoint.getId()));
-    return new CreatedEndpoint(endpoints.save(endpoint), secret);
+    return new EndpointWithSecret(endpoints.save(endpoint), secret);
   }
 
   @Transactional(readOnly = true)
@@ -69,6 +74,21 @@ class EndpointService {
       endpoint.changeStatus(status, now);
     }
     return endpoint;
+  }
+
+  /**
+   * Issues a new signing secret. The old one keeps working for a while, so that the subscriber can
+   * switch without losing a delivery.
+   */
+  @Transactional
+  public EndpointWithSecret rotateSecret(UUID tenantId, UUID id) {
+    // Without this lock, two rotations at once could return a secret that is never used.
+    Endpoint endpoint =
+        endpoints.findAndLock(id, tenantId).orElseThrow(() -> new NotFoundException("Endpoint"));
+    String secret = secrets.generate();
+    Instant now = clock.instant();
+    endpoint.rotateSecret(cipher.encrypt(secret, id), now, now.plus(secretOverlap));
+    return new EndpointWithSecret(endpoint, secret);
   }
 
   @Transactional

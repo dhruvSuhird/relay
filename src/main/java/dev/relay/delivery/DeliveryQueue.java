@@ -56,7 +56,7 @@ public class DeliveryQueue {
     }
   }
 
-  /** The endpoint ID is the key, so one endpoint's deliveries are sent one at a time, in order. */
+  /** The endpoint ID is the key, so a flood for one endpoint stays in one partition. */
   private CompletableFuture<?> send(DeliveryMessage message) {
     return kafka.send(
         Topics.DELIVERIES, message.endpointId().toString(), json.writeValueAsString(message));

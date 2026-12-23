@@ -9,12 +9,14 @@ import org.springframework.stereotype.Component;
 class OutboxRelay {
 
   private final KafkaRelay relay;
+  private final OutboxPublisher publisher;
 
   OutboxRelay(KafkaTopic eventsTopic, OutboxPublisher publisher) {
-    this.relay = new KafkaRelay("events", eventsTopic, publisher::publishBatch);
+    this.relay = new KafkaRelay("events", eventsTopic);
+    this.publisher = publisher;
   }
 
   void drain() {
-    relay.drain();
+    relay.drain(publisher::publishBatch);
   }
 }

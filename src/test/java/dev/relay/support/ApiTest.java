@@ -18,6 +18,7 @@ import org.springframework.context.annotation.Import;
     properties = {
       "relay.admin-key=" + Api.ADMIN_KEY,
       "relay.encryption-key=" + Api.ENCRYPTION_KEY,
+      "relay.jwt-key=" + Api.JWT_KEY,
       "relay.endpoints.allow-http=false",
       // Tests publish when they choose to, not on a timer.
       "relay.outbox.enabled=false",
@@ -28,6 +29,7 @@ import org.springframework.context.annotation.Import;
       "relay.delivery.allow-private-addresses=true",
       "relay.delivery.connect-timeout=500ms",
       "relay.delivery.total-timeout=1s",
+      "relay.delivery.breaker.open-for=1s",
       // Give up quickly in the test that freezes Kafka.
       "spring.kafka.producer.properties.max.block.ms=2000",
       "spring.kafka.producer.properties.request.timeout.ms=2000",

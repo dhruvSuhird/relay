@@ -3,6 +3,7 @@ package dev.relay.support;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
@@ -13,6 +14,12 @@ class ContainersTestConfiguration {
   @ServiceConnection
   PostgreSQLContainer postgres() {
     return new PostgreSQLContainer("postgres:16.16-alpine");
+  }
+
+  @Bean
+  @ServiceConnection(name = "redis")
+  GenericContainer<?> redis() {
+    return new GenericContainer<>("redis:8.8.6").withExposedPorts(6379);
   }
 
   @Bean

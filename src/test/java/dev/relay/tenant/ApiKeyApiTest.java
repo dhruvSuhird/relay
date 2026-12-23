@@ -109,6 +109,30 @@ class ApiKeyApiTest {
     assertThat(api.get(tenant.key(), "/v1/api-keys").status()).isEqualTo(200);
   }
 
+  /** A viewer key can't create keys, so the tenant would be locked out. */
+  @Test
+  void theLastOwnerKeyCannotBeRevokedEvenIfAViewerKeyIsLeft() {
+    var tenant = api.createTenant();
+    var viewer =
+        api.post(tenant.key(), "/v1/api-keys", "{\"name\": \"V\", \"role\": \"TENANT_VIEWER\"}");
+
+    var response = api.delete(tenant.key(), "/v1/api-keys/" + tenant.keyId());
+
+    assertThat(response.status()).isEqualTo(409);
+    assertThat(api.delete(tenant.key(), "/v1/api-keys/" + viewer.string("/id")).status())
+        .isEqualTo(204);
+  }
+
+  @Test
+  void refusesAnUnknownRole() {
+    var tenant = api.createTenant();
+
+    for (String role : new String[] {"PLATFORM_ADMIN", "tenant_viewer", ""}) {
+      String body = "{\"name\": \"CI\", \"role\": \"" + role + "\"}";
+      assertThat(api.post(tenant.key(), "/v1/api-keys", body).status()).as(role).isEqualTo(400);
+    }
+  }
+
   @Test
   void twoKeysRevokedAtOnceStillLeaveOne() throws Exception {
     for (int round = 0; round < 10; round++) {

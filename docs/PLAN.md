@@ -90,7 +90,7 @@ relay/
 | Topic | Key | Purpose |
 | --- | --- | --- |
 | `relay.events` | tenant ID | New events from the outbox relay |
-| `relay.deliveries` | endpoint ID | One message per event per endpoint, kept in order per endpoint |
+| `relay.deliveries` | endpoint ID | One message per event per endpoint |
 | `relay.dead-letter` | endpoint ID | Deliveries that Relay has given up on |
 
 ## Data model and API
@@ -101,7 +101,7 @@ relay/
 | --- | --- | --- |
 | `tenants` | id, name, status, created\_at | One per customer app |
 | `api_keys` | id, tenant\_id, key\_hash, prefix, role, last\_used\_at | Store only a hash; show the key once on creation |
-| `endpoints` | id, tenant\_id, url, secret\_enc, event\_types\[\], status | Status: active, paused or failing |
+| `endpoints` | id, tenant\_id, url, secret\_enc, previous\_secret\_enc, event\_types\[\], status | Status: active, paused or failing |
 | `events` | id, tenant\_id, type, payload (JSONB), idempotency\_key, created\_at | Unique on (tenant\_id, idempotency\_key) |
 | `outbox` | id, event\_id, published\_at | Written in the same transaction as the event |
 | `deliveries` | id, event\_id, endpoint\_id, status, attempt\_count, next\_retry\_at, last\_status\_code | Index on (status, next\_retry\_at) for the retry scheduler |
@@ -114,9 +114,9 @@ Delivery status moves: `PENDING` → `IN_FLIGHT` → `SUCCEEDED`, or → `RETRY_
 
 | Role | Can do |
 | --- | --- |
-| `PLATFORM_ADMIN` | Everything, across tenants |
+| `PLATFORM_ADMIN` | Manage tenants; no access to their events or deliveries |
 | `TENANT_OWNER` | Manage own endpoints, keys and replays; send events |
-| `TENANT_VIEWER` | Read own deliveries and diagnoses only |
+| `TENANT_VIEWER` | Read own endpoints, deliveries and diagnoses only |
 
 ### API (version 1)
 
@@ -131,9 +131,10 @@ Delivery status moves: `PENDING` → `IN_FLIGHT` → `SUCCEEDED`, or → `RETRY_
 | `GET /v1/deliveries/{id}/attempts` | Every try for one delivery | Viewer |
 | `POST /v1/deliveries/{id}/replay` | Send a dead delivery again | Owner |
 | `GET /v1/endpoints/{id}/diagnosis` | Latest AI diagnosis | Viewer |
+| `POST /admin/token` | Exchange the admin key for a 30-minute token | Admin |
 | `POST /admin/tenants` | Create a tenant and its first key | Admin |
 
-Every delivery carries the headers `Relay-Event-Id`, `Relay-Timestamp` and `Relay-Signature` (HMAC-SHA256 of timestamp + body). Errors use the RFC 7807 problem format.
+Every delivery carries the headers `Relay-Event-Id`, `Relay-Timestamp` and `Relay-Signature` (HMAC-SHA256 of timestamp + body; two of them for 24 hours after a rotation). Errors use the RFC 7807 problem format.
 
 ## Milestones
 

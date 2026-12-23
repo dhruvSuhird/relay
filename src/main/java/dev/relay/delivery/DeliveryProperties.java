@@ -14,7 +14,34 @@ record DeliveryProperties(
     Duration totalTimeout,
     Duration claimTimeout,
     boolean allowPrivateAddresses,
+    Concurrency concurrency,
+    Breaker breaker,
     Retry retry) {
+
+  /**
+   * How many deliveries one instance sends at the same time.
+   *
+   * @param perTenant the most that one tenant can have
+   */
+  record Concurrency(int perTenant, int total) {
+
+    Concurrency {
+      if (perTenant < 1 || total < perTenant) {
+        throw new IllegalArgumentException(
+            "relay.delivery.concurrency.per-tenant must be at least 1 and at most total");
+      }
+    }
+  }
+
+  /**
+   * When to stop sending to an endpoint that keeps failing.
+   *
+   * @param failurePercent how many of the last attempts must have failed
+   * @param window how many attempts count
+   * @param minimumAttempts how many there must be before anything is decided
+   * @param openFor how long to wait before testing the endpoint again
+   */
+  record Breaker(int failurePercent, int window, int minimumAttempts, Duration openFor) {}
 
   /**
    * @param maxAttempts including the first one

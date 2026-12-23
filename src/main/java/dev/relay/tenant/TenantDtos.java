@@ -24,7 +24,15 @@ final class TenantDtos {
 
   record CreatedTenantResponse(TenantResponse tenant, CreatedApiKeyResponse apiKey) {}
 
-  record CreateApiKeyRequest(@NotNull @DisplayName String name) {}
+  /**
+   * @param role an owner key if it is missing
+   */
+  record CreateApiKeyRequest(@NotNull @DisplayName String name, Role role) {
+
+    CreateApiKeyRequest {
+      role = role == null ? Role.TENANT_OWNER : role;
+    }
+  }
 
   record ApiKeyResponse(
       UUID id,

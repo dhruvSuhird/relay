@@ -53,7 +53,7 @@ final class EndpointDtos {
     }
   }
 
-  /** The only response that contains the signing secret. */
+  /** Contains the signing secret, which can't be shown again. */
   record CreatedEndpointResponse(
       UUID id,
       String url,
@@ -63,7 +63,7 @@ final class EndpointDtos {
       Instant updatedAt,
       String signingSecret) {
 
-    static CreatedEndpointResponse of(CreatedEndpoint created) {
+    static CreatedEndpointResponse of(EndpointWithSecret created) {
       Endpoint endpoint = created.endpoint();
       return new CreatedEndpointResponse(
           endpoint.getId(),
@@ -78,6 +78,21 @@ final class EndpointDtos {
     @Override
     public String toString() {
       return "CreatedEndpointResponse[id=" + id + "]";
+    }
+  }
+
+  /** Contains the new signing secret, which can't be shown again. */
+  record RotatedSecretResponse(UUID id, String signingSecret, Instant previousSecretExpiresAt) {
+
+    static RotatedSecretResponse of(EndpointWithSecret rotated) {
+      Endpoint endpoint = rotated.endpoint();
+      return new RotatedSecretResponse(
+          endpoint.getId(), rotated.signingSecret(), endpoint.getPreviousSecretExpiresAt());
+    }
+
+    @Override
+    public String toString() {
+      return "RotatedSecretResponse[id=" + id + "]";
     }
   }
 }

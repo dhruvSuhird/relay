@@ -2,15 +2,15 @@
 
 Multi-tenant webhook delivery platform. Other apps send events; Relay delivers each one to every subscriber with retries, signing and rate limits. The full plan is in `docs/PLAN.md`: read the section for the current milestone before starting work.
 
-**Current milestone: 4 (Retries and dead letters).** Update this line when a milestone starts. Don't build things that belong to a later milestone.
+**Current milestone: 5 (Protection and security).** Update this line when a milestone starts. Don't build things that belong to a later milestone.
 
 ## Stack
 
 - Java 21, Spring Boot 4.2 (exact version in `pom.xml`), Maven, Spotless
-- PostgreSQL 16 with Flyway, Apache Kafka (KRaft), Redis
+- PostgreSQL 16 with Flyway, Apache Kafka (KRaft), Redis with Bucket4j, Resilience4j
 - JUnit 5, Mockito, Testcontainers, WireMock
 
-Later milestones add Resilience4j, Bucket4j, Spring AI, Prometheus and Grafana.
+Later milestones add Spring AI, Prometheus and Grafana.
 
 ## Package layout
 

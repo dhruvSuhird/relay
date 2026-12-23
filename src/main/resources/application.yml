@@ -17,6 +17,12 @@ spring:
     password: ${RELAY_DB_PASSWORD:}
     hikari:
       maximum-pool-size: 10
+  data:
+    redis:
+      url: ${RELAY_REDIS_URL:redis://localhost:6380}
+      # Short, because requests wait for this. When it is over, they continue without a limit.
+      timeout: 100ms
+      connect-timeout: 100ms
   kafka:
     bootstrap-servers: ${RELAY_KAFKA_SERVERS:localhost:9092}
     producer:
@@ -24,6 +30,8 @@ spring:
       acks: all
       properties:
         enable.idempotence: true
+        # Send at once. The default waits 5 ms for more messages, and fan-out would do that per event.
+        linger.ms: 0
         # Short limits, because the relay holds a database connection while it waits.
         max.block.ms: 5000
         request.timeout.ms: 5000
@@ -53,7 +61,7 @@ spring:
     scheduling:
       # One thread per job, so a slow one can't hold up the others.
       pool:
-        size: 3
+        size: 4
   jpa:
     open-in-view: false
     hibernate:
@@ -66,6 +74,10 @@ management:
     web:
       exposure:
         include: health
+  health:
+    redis:
+      # Relay works without Redis, only without limits, so it must not count as down.
+      enabled: false
 
 logging:
   level:
@@ -85,21 +97,33 @@ relay:
   # The empty defaults fail validation at startup, so a missing key is never silent.
   admin-key: ${RELAY_ADMIN_KEY:}
   encryption-key: ${RELAY_ENCRYPTION_KEY:}
+  jwt-key: ${RELAY_JWT_KEY:}
   outbox:
     enabled: true
     poll-interval: 500ms
   kafka:
     events-partitions: 3
-    # More than events, because each partition sends to one endpoint at a time.
+    # One event can become many deliveries, so this topic gets more.
     deliveries-partitions: 6
     dead-letter-partitions: 3
     replicas: ${RELAY_KAFKA_REPLICAS:1}
   delivery:
     connect-timeout: 3s
     total-timeout: 10s
-    # After this long, a delivery that is still being sent belongs to a worker that died.
+    # After this long, a delivery that is still being sent belongs to an instance that died.
     claim-timeout: 30s
     allow-private-addresses: ${RELAY_ALLOW_PRIVATE_ADDRESSES:false}
+    # How many deliveries one instance sends at the same time.
+    concurrency:
+      per-tenant: 10
+      total: 100
+    # Stop sending to an endpoint when this share of its last attempts failed, and test it again
+    # after open-for.
+    breaker:
+      failure-percent: 80
+      window: 10
+      minimum-attempts: 5
+      open-for: 10s
     retry:
       enabled: true
       poll-interval: 1s
@@ -109,5 +133,15 @@ relay:
       first-pause: 10s
       multiplier: 3
       max-pause: 6h
+  # Per tenant. "burst" is how much can happen at once after a quiet time.
+  rate-limit:
+    requests:
+      per-second: 50
+      burst: 100
+    deliveries:
+      per-second: 100
+      burst: 100
   endpoints:
     allow-http: ${RELAY_ALLOW_HTTP_ENDPOINTS:false}
+    # After a rotation, deliveries carry a signature for the old secret too for this long.
+    secret-overlap: 24h

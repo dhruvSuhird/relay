@@ -54,15 +54,15 @@ class ReplayApiTest {
   @Test
   void aFailedDeliverySucceedsOnItsRetryWithTheSameEventId() {
     subscriber.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(500)));
-    worker.process(delivery);
+    process();
     subscriber.stubFor(any(anyUrl()).willReturn(ok()));
 
     // The message for the first attempt arrives again: it is too early for the second one.
-    worker.process(delivery);
+    process();
     assertThat(deliveries.attempts(delivery)).isEqualTo(1);
     deliveries.scheduleRetry(delivery, Duration.ofSeconds(-1));
     scheduler.queueDueRetries();
-    worker.process(delivery);
+    process();
 
     assertThat(deliveries.status(delivery)).isEqualTo("SUCCEEDED");
     assertThat(deliveries.attempts(delivery)).isEqualTo(2);
@@ -82,7 +82,7 @@ class ReplayApiTest {
     assertThat(response.string("/id")).isEqualTo(delivery.toString());
     assertThat(response.string("/status")).isEqualTo("RETRY_SCHEDULED");
     scheduler.queueDueRetries();
-    worker.process(delivery);
+    process();
     assertThat(deliveries.status(delivery)).isEqualTo("SUCCEEDED");
     assertThat(deliveries.attempts(delivery)).isEqualTo(11);
   }
@@ -91,18 +91,18 @@ class ReplayApiTest {
   void aReplayGetsTenNewAttemptsAndIsReportedAgainWhenTheyFail() {
     subscriber.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(500)));
     deliveries.setAttempts(delivery, 9);
-    worker.process(delivery);
+    process();
     scheduler.sendDeadLetters();
 
     replay();
     scheduler.queueDueRetries();
-    worker.process(delivery);
+    process();
     assertThat(deliveries.status(delivery)).isEqualTo("RETRY_SCHEDULED");
 
     deliveries.setAttempts(delivery, 19);
     deliveries.scheduleRetry(delivery, Duration.ofSeconds(-1));
     scheduler.queueDueRetries();
-    worker.process(delivery);
+    process();
     assertThat(deliveries.status(delivery)).isEqualTo("DEAD");
 
     scheduler.sendDeadLetters();
@@ -166,6 +166,12 @@ class ReplayApiTest {
       assertThat(List.of(results.get(0).get(), results.get(1).get()))
           .containsExactlyInAnyOrder(202, 409);
     }
+  }
+
+  private void process() {
+    worker
+        .prepare(new DeliveryMessage(delivery, tenant.id(), delivery, endpoint.id()))
+        .ifPresent(Runnable::run);
   }
 
   private Api.Response replay() {

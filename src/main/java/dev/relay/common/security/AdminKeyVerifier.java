@@ -5,7 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import org.springframework.stereotype.Component;
 
-/** Checks the single platform admin key. Replaced by admin JWTs in Milestone 5. */
+/** Checks the single platform admin key, which is only good for getting a token. */
 @Component
 class AdminKeyVerifier {
 

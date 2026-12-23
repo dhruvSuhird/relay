@@ -45,11 +45,13 @@ class DeliveryRepository {
   List<DeliveryMessage> findPending(UUID eventId) {
     return jdbc.sql(
             """
-            SELECT id, event_id, endpoint_id FROM deliveries
+            SELECT id, tenant_id, endpoint_id FROM deliveries
             WHERE event_id = :eventId AND status = 'PENDING'
             """)
         .param("eventId", eventId)
-        .query((row, n) -> new DeliveryMessage(uuid(row, "id"), eventId, uuid(row, "endpoint_id")))
+        .query((row, n) ->
+            new DeliveryMessage(
+                uuid(row, "id"), uuid(row, "tenant_id"), eventId, uuid(row, "endpoint_id")))
         .list();
   }
 
@@ -94,7 +96,41 @@ class DeliveryRepository {
         .update();
   }
 
-  /** Ends the claim. The caller holds the row's lock and has checked that the claim is its own. */
+  /** The caller holds the row's lock and has checked that it is waiting. */
+  void postpone(UUID id, Instant until, Instant now) {
+    jdbc.sql(
+            """
+            UPDATE deliveries
+            SET status = 'RETRY_SCHEDULED', next_retry_at = :until, updated_at = :now
+            WHERE id = :id
+            """)
+        .param("until", utc(until))
+        .param("now", utc(now))
+        .param("id", id)
+        .update();
+  }
+
+  record LostClaim(UUID deliveryId, Instant claimedAt, int attemptsThisRound) {}
+
+  /** Locks the rows and skips those that another instance has locked, instead of waiting. */
+  List<LostClaim> lockExpiredClaims(Instant claimedBefore, int limit) {
+    return jdbc.sql(
+            """
+            SELECT id, claimed_at, attempt_count - replayed_after AS attempts_this_round
+            FROM deliveries
+            WHERE status = 'IN_FLIGHT' AND claimed_at < :claimedBefore
+            ORDER BY claimed_at LIMIT :limit
+            FOR UPDATE SKIP LOCKED
+            """)
+        .param("claimedBefore", utc(claimedBefore))
+        .param("limit", limit)
+        .query((row, n) ->
+            new LostClaim(
+                uuid(row, "id"), instant(row, "claimed_at"), row.getInt("attempts_this_round")))
+        .list();
+  }
+
+  /** Ends an attempt. The caller holds the row's lock. */
   void release(
       UUID id, DeliveryStatus status, SendResult result, Instant nextRetryAt, Instant now) {
     jdbc.sql(
@@ -117,20 +153,26 @@ class DeliveryRepository {
   }
 
   /** Locks the rows and skips those that another instance has locked, instead of waiting. */
-  List<DeliveryMessage> lockDueRetries(Instant now, int limit, Set<UUID> skippedEndpoints) {
+  List<DeliveryMessage> lockDueRetries(
+      Instant now, int limit, Set<UUID> skippedEndpoints, Set<UUID> skippedTenants) {
     return jdbc.sql(
             """
-            SELECT id, event_id, endpoint_id FROM deliveries
+            SELECT id, tenant_id, event_id, endpoint_id FROM deliveries
             WHERE status = 'RETRY_SCHEDULED' AND next_retry_at <= :now
-              AND endpoint_id <> ALL (:skipped)
+              AND endpoint_id <> ALL (:skippedEndpoints) AND tenant_id <> ALL (:skippedTenants)
             ORDER BY next_retry_at LIMIT :limit
             FOR UPDATE SKIP LOCKED
             """)
         .param("now", utc(now))
-        .param("skipped", skippedEndpoints.toArray(UUID[]::new))
+        .param("skippedEndpoints", skippedEndpoints.toArray(UUID[]::new))
+        .param("skippedTenants", skippedTenants.toArray(UUID[]::new))
         .param("limit", limit)
         .query((row, n) ->
-            new DeliveryMessage(uuid(row, "id"), uuid(row, "event_id"), uuid(row, "endpoint_id")))
+            new DeliveryMessage(
+                uuid(row, "id"),
+                uuid(row, "tenant_id"),
+                uuid(row, "event_id"),
+                uuid(row, "endpoint_id")))
         .list();
   }
 
