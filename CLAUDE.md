@@ -2,7 +2,7 @@
 
 Multi-tenant webhook delivery platform. Other apps send events; Relay delivers each one to every subscriber with retries, signing and rate limits. The full plan is in `docs/PLAN.md`: read the section for the current milestone before starting work.
 
-**Current milestone: 5 (Protection and security).** Update this line when a milestone starts. Don't build things that belong to a later milestone.
+**Current milestone: 6 (Tests and CI).** Update this line when a milestone starts. Don't build things that belong to a later milestone.
 
 ## Stack
 
