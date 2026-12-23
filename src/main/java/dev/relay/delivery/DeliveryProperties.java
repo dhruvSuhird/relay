@@ -13,7 +13,27 @@ record DeliveryProperties(
     Duration connectTimeout,
     Duration totalTimeout,
     Duration claimTimeout,
-    boolean allowPrivateAddresses) {
+    boolean allowPrivateAddresses,
+    Retry retry) {
+
+  /**
+   * @param maxAttempts including the first one
+   * @param firstPause the longest pause after the first attempt
+   * @param multiplier how much longer each pause is than the last
+   */
+  record Retry(int maxAttempts, Duration firstPause, int multiplier, Duration maxPause) {
+
+    Retry {
+      if (maxAttempts < 1 || multiplier < 1) {
+        throw new IllegalArgumentException(
+            "relay.delivery.retry.max-attempts and multiplier must be at least 1");
+      }
+      if (!firstPause.isPositive() || maxPause.compareTo(firstPause) < 0) {
+        throw new IllegalArgumentException(
+            "relay.delivery.retry.first-pause must be above 0 and at most max-pause");
+      }
+    }
+  }
 
   DeliveryProperties {
     // Otherwise a second worker could take over while the first is still waiting for an answer.

@@ -21,11 +21,17 @@ class DeliveryStore {
 
   private final DeliveryRepository deliveries;
   private final DeliveryProperties properties;
+  private final RetryPolicy retries;
   private final Clock clock;
 
-  DeliveryStore(DeliveryRepository deliveries, DeliveryProperties properties, Clock clock) {
+  DeliveryStore(
+      DeliveryRepository deliveries,
+      DeliveryProperties properties,
+      RetryPolicy retries,
+      Clock clock) {
     this.deliveries = deliveries;
     this.properties = properties;
+    this.retries = retries;
     this.clock = clock;
   }
 
@@ -49,6 +55,10 @@ class DeliveryStore {
         }
         var lost = new SendResult(null, "The worker stopped, so the result is unknown", null);
         deliveries.addAttempt(deliveryId, lost, current.claimedAt());
+        if (retries.pauseAfter(current.attemptsThisRound() + 1).isEmpty()) {
+          deliveries.release(deliveryId, DeliveryStatus.DEAD, lost, null, now);
+          return Optional.empty();
+        }
       }
       default -> {
         return Optional.empty();
@@ -60,24 +70,41 @@ class DeliveryStore {
 
   @Transactional
   public void finish(Claim claim, SendResult result) {
-    DeliveryStatus status =
-        result.succeeded() ? DeliveryStatus.SUCCEEDED : DeliveryStatus.RETRY_SCHEDULED;
-    if (finish(claim, status, result.statusCode(), result.error())) {
-      deliveries.addAttempt(claim.deliveryId(), result, claim.claimedAt());
+    Current current = lockIfStillClaimed(claim).orElse(null);
+    if (current == null) {
+      return;
     }
+    deliveries.addAttempt(claim.deliveryId(), result, claim.claimedAt());
+    Instant now = clock.instant();
+    if (result.succeeded()) {
+      deliveries.release(claim.deliveryId(), DeliveryStatus.SUCCEEDED, result, null, now);
+      return;
+    }
+    Instant nextRetry =
+        retries.pauseAfter(current.attemptsThisRound() + 1).map(now::plus).orElse(null);
+    DeliveryStatus status =
+        nextRetry == null ? DeliveryStatus.DEAD : DeliveryStatus.RETRY_SCHEDULED;
+    deliveries.release(claim.deliveryId(), status, result, nextRetry, now);
   }
 
   /** Gives up without an attempt. */
   @Transactional
   public void abandon(Claim claim, String reason) {
-    finish(claim, DeliveryStatus.DEAD, null, reason);
+    if (lockIfStillClaimed(claim).isPresent()) {
+      var result = new SendResult(null, reason, null);
+      deliveries.release(claim.deliveryId(), DeliveryStatus.DEAD, result, null, clock.instant());
+    }
   }
 
-  private boolean finish(Claim claim, DeliveryStatus status, Integer statusCode, String error) {
-    boolean stillOurs = deliveries.finish(claim, status, statusCode, error, clock.instant());
-    if (!stillOurs) {
+  /** Empty if the claim has expired and another worker took over. */
+  private Optional<Current> lockIfStillClaimed(Claim claim) {
+    Optional<Current> current =
+        deliveries
+            .findAndLock(claim.deliveryId())
+            .filter(c -> claim.claimedAt().equals(c.claimedAt()));
+    if (current.isEmpty()) {
       log.warn("Delivery {} took so long that another worker took over", claim.deliveryId());
     }
-    return stillOurs;
+    return current;
   }
 }

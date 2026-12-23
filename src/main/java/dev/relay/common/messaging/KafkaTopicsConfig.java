@@ -25,4 +25,9 @@ class KafkaTopicsConfig {
   KafkaTopic deliveriesTopic(@Value("${relay.kafka.deliveries-partitions}") int partitions) {
     return new KafkaTopic(admin, Topics.DELIVERIES, partitions, replicas);
   }
+
+  @Bean
+  KafkaTopic deadLetterTopic(@Value("${relay.kafka.dead-letter-partitions}") int partitions) {
+    return new KafkaTopic(admin, Topics.DEAD_LETTER, partitions, replicas);
+  }
 }

@@ -2,7 +2,7 @@
 
 A multi-tenant webhook delivery platform in Java 21 and Spring Boot. Apps send Relay an event, and Relay delivers it to every subscriber.
 
-**Status:** Milestone 3 of 8. Relay accepts events and delivers them, signed, to every subscribed endpoint. Failed deliveries are recorded but not retried yet; see [the plan](docs/PLAN.md).
+**Status:** Milestone 4 of 8. Relay accepts events, delivers them, signed, to every subscribed endpoint, and retries failed deliveries. What comes next is in [the plan](docs/PLAN.md).
 
 ## Run it
 
@@ -94,6 +94,27 @@ def is_from_relay(secret: str, headers, raw_body: bytes) -> bool:
 
 Answer with any 2xx status within 10 seconds. Anything else, including a redirect, counts as a failure.
 
+Events can arrive more than once and out of order. A retried event may come after a newer one, so use `createdAt` if the order matters.
+
+## When a delivery fails
+
+Relay tries up to 10 times, with growing pauses:
+
+| After attempt | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Longest pause | 10 s | 30 s | 90 s | 4.5 min | 13.5 min | 40.5 min | 2 h | 6 h | 6 h |
+
+Each pause is shortened by a random amount of up to half, so Relay gives up after 7.5 to 15 hours. The delivery is then `DEAD`, and a message about it goes to the Kafka topic `relay.dead-letter`. A delivery also becomes `DEAD` if its endpoint is paused or deleted before the next attempt.
+
+Once the subscriber works again, replay a dead delivery to give it 10 new attempts:
+
+```sh
+curl "localhost:8080/v1/deliveries?status=DEAD" -H "Authorization: Bearer $API_KEY"
+curl -X POST localhost:8080/v1/deliveries/$DELIVERY_ID/replay -H "Authorization: Bearer $API_KEY"
+```
+
+The numbers are settings under `relay.delivery.retry` in `application.yml`.
+
 ## API
 
 | Method and path | Purpose | Key |
@@ -111,6 +132,7 @@ Answer with any 2xx status within 10 seconds. Anything else, including a redirec
 | `POST /v1/events` | Send an event; needs an `Idempotency-Key` header | Tenant |
 | `GET /v1/deliveries` | List deliveries; filter with `?status=` | Tenant |
 | `GET /v1/deliveries/{id}/attempts` | List every attempt for one delivery | Tenant |
+| `POST /v1/deliveries/{id}/replay` | Send a `DEAD` delivery again | Tenant |
 
 Lists take `page` (from 0) and `size` (up to 100). Errors use the RFC 7807 problem format.
 
