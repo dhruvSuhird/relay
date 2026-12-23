@@ -8,13 +8,38 @@
       "name": "Admin",
       "item": [
         {
-          "name": "Create tenant",
+          "name": "Get an admin token",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Authorization",
                 "value": "Bearer {{adminKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/admin/token"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.collectionVariables.set('adminToken', body.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create tenant",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
               },
               {
                 "key": "Content-Type",
@@ -53,7 +78,7 @@
             "header": [
               {
                 "key": "Authorization",
-                "value": "Bearer {{adminKey}}"
+                "value": "Bearer {{adminToken}}"
               }
             ],
             "url": "{{baseUrl}}/admin/tenants"
@@ -66,7 +91,7 @@
             "header": [
               {
                 "key": "Authorization",
-                "value": "Bearer {{adminKey}}"
+                "value": "Bearer {{adminToken}}"
               }
             ],
             "url": "{{baseUrl}}/admin/tenants/{{tenantId}}"
@@ -79,7 +104,7 @@
             "header": [
               {
                 "key": "Authorization",
-                "value": "Bearer {{adminKey}}"
+                "value": "Bearer {{adminToken}}"
               },
               {
                 "key": "Content-Type",
@@ -166,6 +191,83 @@
             ],
             "url": "{{baseUrl}}/v1/api-keys/{{secondKeyId}}"
           }
+        },
+        {
+          "name": "Create viewer key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{apiKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/api-keys",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Support\",\n  \"role\": \"TENANT_VIEWER\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.collectionVariables.set('viewerKey', body.key);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Viewer lists deliveries",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{viewerKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/deliveries"
+          }
+        },
+        {
+          "name": "Viewer creates an endpoint (403)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{viewerKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/endpoints",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"https://example.com/hooks\",\n  \"eventTypes\": [\n    \"order.created\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
         }
       ]
     },
@@ -234,6 +336,19 @@
               }
             ],
             "url": "{{baseUrl}}/v1/endpoints/{{endpointId}}"
+          }
+        },
+        {
+          "name": "Rotate signing secret",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{apiKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/endpoints/{{endpointId}}/rotate-secret"
           }
         }
       ]
@@ -475,6 +590,14 @@
     },
     {
       "key": "deliveryId",
+      "value": ""
+    },
+    {
+      "key": "adminToken",
+      "value": ""
+    },
+    {
+      "key": "viewerKey",
       "value": ""
     }
   ]
