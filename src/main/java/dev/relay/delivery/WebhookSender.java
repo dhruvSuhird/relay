@@ -10,8 +10,12 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import javax.net.ssl.SSLException;
+import org.reactivestreams.Subscription;
+import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.client.reactive.ReactorClientHttpConnector;
+import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.BaseSubscriber;
 import reactor.core.publisher.Mono;
 import reactor.netty.http.client.HttpClient;
 import reactor.netty.resources.ConnectionProvider;
@@ -51,10 +55,8 @@ class WebhookSender implements AutoCloseable {
               .uri(URI.create(url))
               .headers(all -> headers.forEach(all::set))
               .bodyValue(body)
-              // The answer's body is thrown away; only the status decides.
-              .exchangeToMono(
-                  response -> response.releaseBody().thenReturn(response.statusCode().value()))
-              // Covers the whole attempt, so a trickle of bytes can't keep it going.
+              .exchangeToMono(WebhookSender::statusOnly)
+              // Covers the whole attempt, so headers that trickle in can't keep it going.
               .timeout(totalTimeout, Mono.error(new TimeoutException()))
               .block();
       error = status / 100 == 2 ? null : "The endpoint answered " + status;
@@ -62,6 +64,23 @@ class WebhookSender implements AutoCloseable {
       error = describe(e);
     }
     return new SendResult(status, error, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
+  }
+
+  /**
+   * Only the status decides, so the connection is closed without reading the body. The body has to
+   * be subscribed to and cancelled: if it is left alone, Spring reads it to the end.
+   */
+  private static Mono<Integer> statusOnly(ClientResponse response) {
+    response
+        .bodyToFlux(DataBuffer.class)
+        .subscribe(
+            new BaseSubscriber<>() {
+              @Override
+              protected void hookOnSubscribe(Subscription body) {
+                cancel();
+              }
+            });
+    return Mono.just(response.statusCode().value());
   }
 
   /** Short and fixed texts, because tenants see them and an AI will read them later. */

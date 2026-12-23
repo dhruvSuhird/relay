@@ -35,16 +35,19 @@ public class DeliveryQueue {
 
   /**
    * Safe to call again with the same event: existing deliveries are kept, and only those that are
-   * still waiting are sent to Kafka again. Throws if Kafka didn't confirm all of them.
+   * still waiting are sent to Kafka again, even if their endpoint is no longer in the list. Throws
+   * if Kafka didn't confirm all of them.
    */
   public void enqueue(UUID tenantId, UUID eventId, List<UUID> endpointIds) {
     deliveries.insertMissing(tenantId, eventId, endpointIds, clock.instant());
+    List<DeliveryMessage> pending = deliveries.findPending(eventId);
+    if (pending.isEmpty()) {
+      return;
+    }
     try {
       topic.ensureExists();
       CompletableFuture<?>[] sends =
-          deliveries.findPending(eventId).stream()
-              .map(this::send)
-              .toArray(CompletableFuture[]::new);
+          pending.stream().map(this::send).toArray(CompletableFuture[]::new);
       CompletableFuture.allOf(sends).join();
     } catch (RuntimeException e) {
       // The topic may be gone, so look again before the next try.

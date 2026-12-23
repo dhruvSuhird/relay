@@ -1,19 +1,20 @@
 package dev.relay.delivery;
 
+import dev.relay.common.messaging.MessageReader;
 import dev.relay.common.messaging.Topics;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.json.JsonMapper;
 
 @Component
 class DeliveryListener {
 
   private final DeliveryWorker worker;
-  private final JsonMapper json;
+  private final MessageReader messages;
 
-  DeliveryListener(DeliveryWorker worker, JsonMapper json) {
+  DeliveryListener(DeliveryWorker worker, MessageReader messages) {
     this.worker = worker;
-    this.json = json;
+    this.messages = messages;
   }
 
   /**
@@ -25,7 +26,7 @@ class DeliveryListener {
       groupId = "relay-delivery",
       concurrency = "${relay.kafka.deliveries-partitions}",
       properties = "max.poll.records=10")
-  void onDelivery(String message) {
-    worker.process(json.readValue(message, DeliveryMessage.class).deliveryId());
+  void onDelivery(@Payload(required = false) String message) {
+    worker.process(messages.read(message, DeliveryMessage.class).deliveryId());
   }
 }

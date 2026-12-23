@@ -19,6 +19,8 @@ import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -90,9 +92,9 @@ class WebhookSenderTest {
     assertThat(result.latencyMs()).isBetween(500L, 2000L);
   }
 
-  /** Each byte arrives in time, so only a limit on the whole attempt stops this. */
+  /** The subscriber has said yes. What it sends afterwards, or how slowly, doesn't matter. */
   @Test
-  void givesUpOnAResponseThatNeverEnds() {
+  void acceptsA200WithoutWaitingForItsBody() {
     subscriber.stubFor(
         any(anyUrl())
             .willReturn(
@@ -103,8 +105,69 @@ class WebhookSenderTest {
 
     SendResult result = send(url("/hooks"));
 
-    assertThat(result.error()).containsIgnoringCase("timed out");
-    assertThat(result.latencyMs()).isLessThan(2000L);
+    assertThat(result.succeeded()).isTrue();
+    assertThat(result.statusCode()).isEqualTo(200);
+    assertThat(result.latencyMs()).isLessThan(TOTAL_TIMEOUT.toMillis());
+  }
+
+  @Test
+  void acceptsA200WhoseBodyBreaksOff() {
+    subscriber.stubFor(
+        any(anyUrl()).willReturn(aResponse().withFault(Fault.MALFORMED_RESPONSE_CHUNK)));
+
+    assertThat(send(url("/hooks")).statusCode()).isEqualTo(200);
+  }
+
+  @Test
+  void hangsUpOnceTheStatusIsKnown() throws Exception {
+    var hungUp = new CompletableFuture<Boolean>();
+    try (var server = new ServerSocket(0)) {
+      Thread.startVirtualThread(() -> {
+        try (var connection = server.accept()) {
+          connection
+              .getOutputStream()
+              .write(
+                  "HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\n"
+                      .getBytes(StandardCharsets.US_ASCII));
+          while (connection.getInputStream().read() != -1) {
+            // Skips the request, then waits for the sender to close the connection.
+          }
+          hungUp.complete(true);
+        } catch (IOException e) {
+          hungUp.complete(true);
+        }
+      });
+
+      SendResult result = send("http://127.0.0.1:" + server.getLocalPort() + "/hooks");
+
+      assertThat(result.succeeded()).isTrue();
+      assertThat(hungUp.get(2, TimeUnit.SECONDS)).isTrue();
+    }
+  }
+
+  /** Each byte arrives in time, so only a limit on the whole attempt stops this. */
+  @Test
+  void givesUpOnHeadersThatNeverEnd() throws Exception {
+    try (var server = new ServerSocket(0)) {
+      Thread.startVirtualThread(() -> {
+        try (var connection = server.accept()) {
+          var out = connection.getOutputStream();
+          out.write("HTTP/1.1 200 OK\r\nX-Slow: ".getBytes(StandardCharsets.US_ASCII));
+          for (int i = 0; i < 100; i++) {
+            out.write('x');
+            out.flush();
+            Thread.sleep(50);
+          }
+        } catch (IOException | InterruptedException e) {
+          // The sender hung up, as it should.
+        }
+      });
+
+      SendResult result = send("http://127.0.0.1:" + server.getLocalPort() + "/hooks");
+
+      assertThat(result.error()).containsIgnoringCase("timed out");
+      assertThat(result.latencyMs()).isLessThan(2000L);
+    }
   }
 
   @Test

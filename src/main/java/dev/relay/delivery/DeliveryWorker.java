@@ -1,6 +1,7 @@
 package dev.relay.delivery;
 
 import com.fasterxml.jackson.annotation.JsonRawValue;
+import dev.relay.common.crypto.SecretDecryptionException;
 import dev.relay.endpoint.DeliveryTarget;
 import dev.relay.endpoint.EndpointDirectory;
 import dev.relay.ingest.EventContent;
@@ -10,12 +11,16 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Sends one delivery: claim it, sign it, send it, record what happened. */
 @Component
 class DeliveryWorker {
+
+  private static final Logger log = LoggerFactory.getLogger(DeliveryWorker.class);
 
   private final DeliveryStore deliveries;
   private final EndpointDirectory endpoints;
@@ -45,7 +50,16 @@ class DeliveryWorker {
       return;
     }
     // Looked up now rather than at fan-out, so a changed URL or a pause takes effect at once.
-    Optional<DeliveryTarget> target = endpoints.findTarget(claim.endpointId());
+    Optional<DeliveryTarget> target;
+    try {
+      target = endpoints.findTarget(claim.endpointId());
+    } catch (SecretDecryptionException e) {
+      // Letting this escape would retry it forever and block every endpoint behind it.
+      log.error("Can't read the signing secret of endpoint {}", claim.endpointId(), e);
+      deliveries.finish(
+          claim, new SendResult(null, "Relay could not read the endpoint's signing secret", 0L));
+      return;
+    }
     if (target.isEmpty()) {
       deliveries.abandon(claim, "The endpoint was paused or deleted before sending");
       return;

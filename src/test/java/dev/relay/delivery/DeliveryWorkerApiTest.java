@@ -144,6 +144,18 @@ class DeliveryWorkerApiTest {
     assertDeadWithoutSending();
   }
 
+  /** Must not throw: an error here would block every other endpoint in the Kafka partition. */
+  @Test
+  void recordsAFailureWhenTheSigningSecretCannotBeRead() {
+    jdbc.update("UPDATE endpoints SET secret_enc = '\\x0102' WHERE id = ?", endpoint.id());
+
+    worker.process(delivery);
+
+    subscriber.verify(0, anyRequestedFor(anyUrl()));
+    assertThat(status()).isEqualTo("RETRY_SCHEDULED");
+    assertThat(attempts().string("/items/0/error")).contains("signing secret");
+  }
+
   @Test
   void ignoresADeliveryThatDoesNotExist() {
     worker.process(UUID.randomUUID());

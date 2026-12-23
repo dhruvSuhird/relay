@@ -14,10 +14,10 @@
 
 **Private addresses are checked when connecting.** Checking a name earlier isn't enough: DNS can answer with a public address first and a private one later. The HTTP client's own lookup step refuses private addresses, so the address that was checked is the one that is used. Redirects aren't followed, because they could lead inside as well.
 
-**10 seconds for the whole attempt.** A limit on each read isn't enough, because a subscriber could send one byte at a time forever.
+**10 seconds for the whole attempt, and only the status counts.** A limit on each read isn't enough, because a subscriber could send its headers one byte at a time forever. Once the status is known, Relay hangs up without reading the body, so a slow or broken body can't turn a success into a failure.
 
 **A new connection for every attempt.** Reusing one that the subscriber has just closed would look like a failure. The cost is a TLS handshake each time.
 
-**Broken messages are skipped; outages are waited out.** A message that isn't valid JSON will never work and would block everything behind it. A database outage ends, so those messages are retried.
+**Broken messages are skipped; outages are waited out.** A message that isn't valid JSON will never work and would block everything behind it, including other tenants. The same goes for a signing secret that can't be decrypted, so that is recorded as a failed attempt. A database outage ends, so those messages are retried.
 
 **Known gaps.** Failed deliveries wait for the Milestone 4 scheduler. Once retries exist, a retried event can arrive after a later one.

@@ -1,5 +1,6 @@
 package dev.relay.common.messaging;
 
+import dev.relay.common.messaging.MessageReader.UnreadableMessageException;
 import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -11,7 +12,6 @@ import org.springframework.kafka.config.ContainerCustomizer;
 import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.util.backoff.ExponentialBackOff;
-import tools.jackson.core.JacksonException;
 
 @Configuration(proxyBeanMethods = false)
 class KafkaListenerConfig {
@@ -38,7 +38,7 @@ class KafkaListenerConfig {
                     e),
             backOff);
     handler.addNotRetryableExceptions(
-        JacksonException.class, DataIntegrityViolationException.class);
+        UnreadableMessageException.class, DataIntegrityViolationException.class);
     handler.setRetryListeners((message, e, attempt) -> {
       if (attempt == 1) {
         log.warn(

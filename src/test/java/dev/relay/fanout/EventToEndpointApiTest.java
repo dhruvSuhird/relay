@@ -20,6 +20,7 @@ import dev.relay.support.Subscribers;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -151,10 +152,52 @@ class EventToEndpointApiTest {
     register(tenant, "/hooks", "order.created");
     kafka.send(Topics.EVENTS, tenant.id().toString(), "not json").join();
     kafka.send(Topics.EVENTS, tenant.id().toString(), "{}").join();
+    kafka.send(Topics.EVENTS, tenant.id().toString(), "null").join();
+    kafka.send(Topics.EVENTS, tenant.id().toString(), null).join();
 
     send(tenant, "{}");
 
     awaitRequests(1);
+  }
+
+  @Test
+  void anUnreadableDeliveryMessageDoesNotBlockTheNextOne() {
+    var endpoint = register(tenant, "/hooks", "order.created");
+    for (String message : Arrays.asList("not json", "{}", "null", null)) {
+      kafka.send(Topics.DELIVERIES, endpoint.id().toString(), message).join();
+    }
+
+    send(tenant, "{}");
+
+    awaitRequests(1);
+  }
+
+  /** Fan-out saved the row but crashed before telling Kafka, and then the endpoint was paused. */
+  @Test
+  void aWaitingDeliveryIsNotForgottenWhenItsEndpointIsPaused() {
+    var endpoint = register(tenant, "/hooks", "order.created");
+    api.patch(tenant.key(), "/v1/endpoints/" + endpoint.id(), "{\"status\": \"PAUSED\"}");
+    var event =
+        api.postEvent(tenant.key(), "order-1", "{\"type\": \"order.created\", \"payload\": {}}");
+    UUID eventId = UUID.fromString(event.string("/id"));
+    jdbc.update(
+        """
+        INSERT INTO deliveries
+          (id, tenant_id, event_id, endpoint_id, status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 'PENDING', now(), now())
+        """,
+        UUID.randomUUID(),
+        tenant.id(),
+        eventId,
+        endpoint.id());
+
+    publish(tenant, eventId);
+
+    await()
+        .atMost(Duration.ofSeconds(20))
+        .untilAsserted(() ->
+            assertThat(api.get(tenant.key(), "/v1/deliveries").string("/items/0/status"))
+                .isEqualTo("DEAD"));
   }
 
   private Subscribers.Endpoint register(Api.Tenant owner, String path, String type) {
