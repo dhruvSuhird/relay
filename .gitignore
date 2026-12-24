@@ -37,3 +37,6 @@ target/
 .vscode/
 .DS_Store
 .claude/settings.local.json
+
+# Runs of the load tests. The ones in the report are in docs/load-test/.
+load-tests/results/
