@@ -2,6 +2,7 @@ package dev.relay.delivery;
 
 import dev.relay.common.persistence.UuidV7;
 import dev.relay.delivery.DeliveryQueue.Targets;
+import dev.relay.delivery.RecentAttempts.Attempt;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -291,30 +292,63 @@ class DeliveryRepository {
    * @return the number of this attempt
    */
   int addAttempt(UUID deliveryId, SendResult result, Instant attemptedAt) {
-    int number =
-        jdbc.sql(
-                """
-                UPDATE deliveries SET attempt_count = attempt_count + 1 WHERE id = :id
-                RETURNING attempt_count
-                """)
-            .param("id", deliveryId)
-            .query(Integer.class)
-            .single();
-    jdbc.sql(
+    return jdbc.sql(
             """
+            WITH delivery AS (
+              UPDATE deliveries SET attempt_count = attempt_count + 1 WHERE id = :deliveryId
+              RETURNING id, endpoint_id, attempt_count)
             INSERT INTO delivery_attempts
-              (id, delivery_id, attempt_number, status_code, latency_ms, error, attempted_at)
-            VALUES (:id, :deliveryId, :number, :statusCode, :latencyMs, :error, :attemptedAt)
+              (id, delivery_id, endpoint_id, attempt_number, status_code, latency_ms, error,
+               attempted_at)
+            SELECT CAST(:id AS uuid), id, endpoint_id, attempt_count, CAST(:statusCode AS int),
+              CAST(:latencyMs AS bigint), CAST(:error AS text), CAST(:attemptedAt AS timestamptz)
+            FROM delivery
+            RETURNING attempt_number
             """)
         .param("id", UuidV7.at(attemptedAt))
         .param("deliveryId", deliveryId)
-        .param("number", number)
         .param("statusCode", result.statusCode())
         .param("latencyMs", result.latencyMs())
         .param("error", result.error())
         .param("attemptedAt", utc(attemptedAt))
-        .update();
-    return number;
+        .query(Integer.class)
+        .single();
+  }
+
+  /** The newest first, without those that never reached for the endpoint. */
+  List<Attempt> latestAttempts(UUID endpointId, int limit) {
+    return jdbc.sql(
+            """
+            SELECT status_code, error, latency_ms, attempted_at FROM delivery_attempts
+            WHERE endpoint_id = :endpointId AND latency_ms IS NOT NULL
+            ORDER BY attempted_at DESC LIMIT :limit
+            """)
+        .param("endpointId", endpointId)
+        .param("limit", limit)
+        .query((row, n) -> {
+          Integer statusCode = row.getObject("status_code", Integer.class);
+          String error = row.getString("error");
+          return new Attempt(
+              statusCode,
+              error == null ? null : FailureKind.of(statusCode, error),
+              row.getLong("latency_ms"),
+              instant(row, "attempted_at"));
+        })
+        .list();
+  }
+
+  boolean succeededSince(UUID endpointId, Instant time) {
+    return jdbc.sql(
+            """
+            SELECT EXISTS (
+              SELECT 1 FROM delivery_attempts
+              WHERE endpoint_id = :endpointId AND latency_ms IS NOT NULL AND attempted_at > :time
+                AND error IS NULL)
+            """)
+        .param("endpointId", endpointId)
+        .param("time", utc(time))
+        .query(Boolean.class)
+        .single();
   }
 
   record DeliveryView(

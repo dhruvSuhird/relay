@@ -59,9 +59,9 @@ class WebhookSender implements AutoCloseable {
               // Covers the whole attempt, so headers that trickle in can't keep it going.
               .timeout(totalTimeout, Mono.error(new TimeoutException()))
               .block();
-      error = status / 100 == 2 ? null : "The endpoint answered " + status;
+      error = status / 100 == 2 ? null : FailureKind.BAD_STATUS.text() + " " + status;
     } catch (RuntimeException e) {
-      error = describe(e);
+      error = kindOf(e).text();
     }
     return new SendResult(status, error, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
   }
@@ -83,31 +83,30 @@ class WebhookSender implements AutoCloseable {
     return Mono.just(response.statusCode().value());
   }
 
-  /** Short and fixed texts, because tenants see them and an AI will read them later. */
-  private static String describe(Throwable failure) {
+  private static FailureKind kindOf(Throwable failure) {
     for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
       switch (cause) {
         case BlockedAddressException blocked -> {
-          return blocked.getMessage();
+          return FailureKind.NOT_PUBLIC;
         }
         case TimeoutException timeout -> {
-          return "Timed out waiting for the endpoint";
+          return FailureKind.TIMED_OUT;
         }
         case UnknownHostException unknown -> {
-          return "The endpoint's host name could not be found";
+          return FailureKind.HOST_NOT_FOUND;
         }
         case SSLException ssl -> {
-          return "No secure connection (TLS) could be made to the endpoint";
+          return FailureKind.NO_SECURE_CONNECTION;
         }
         case ConnectException refused -> {
-          return "Could not connect to the endpoint";
+          return FailureKind.NOT_CONNECTED;
         }
         default -> {
           // Keep looking: the useful cause is usually wrapped.
         }
       }
     }
-    return "The connection to the endpoint broke";
+    return FailureKind.CONNECTION_BROKE;
   }
 
   @Override
