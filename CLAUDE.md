@@ -8,9 +8,10 @@ Multi-tenant webhook delivery platform. Other apps send events; Relay delivers e
 
 - Java 21, Spring Boot 4.2 (exact version in `pom.xml`), Maven, Spotless
 - PostgreSQL 16 with Flyway, Apache Kafka (KRaft), Redis with Bucket4j, Resilience4j
-- JUnit 5, Mockito, Testcontainers, WireMock
+- JUnit 5, Mockito, Testcontainers, WireMock, k6
+- Prometheus and Grafana (`monitoring/`)
 
-Later milestones add Spring AI, Prometheus and Grafana.
+Milestone 8 adds Spring AI.
 
 ## Package layout
 
@@ -43,6 +44,8 @@ Flyway migrations are in `src/main/resources/db/migration/`. Never edit a migrat
 - Ask before adding a new dependency.
 - Run `./mvnw verify` before saying a task is done. It fails if a package has less than 80% of its lines or branches covered.
 - After changing the image, `docker-compose.yml` or default settings, also run `scripts/smoke-test.sh`.
+- Never put a tenant, endpoint or event ID into a metric, or a payload, secret, key or URL into a log line.
+- Numbers in `docs/load-test.md` only come from `load-tests/run.sh`, with the raw results saved next to them.
 
 ## Workflow
 

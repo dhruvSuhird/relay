@@ -1,0 +1,30 @@
+{
+  "scenario": "delivery",
+  "commit": "v0.6-10-g05e0519",
+  "machine": "Apple M2",
+  "docker": {
+    "cpus": 8,
+    "memory": 4179832832
+  },
+  "loadBefore": 2.72,
+  "result": {
+    "rate": 300,
+    "accepted": 18001,
+    "refused": 0,
+    "notSent": 0,
+    "answerMs": {
+      "p50": 3.160146,
+      "p95": 35.594778,
+      "max": 923.651727
+    },
+    "deliveries": {
+      "expected": 18001,
+      "missing": 0,
+      "duplicates": 0
+    },
+    "deliveryMs": {
+      "p50": 376,
+      "p95": 672
+    }
+  }
+}

@@ -6,7 +6,7 @@
 
 **A thread must forget the IDs after each message.** Kafka listeners handle one message after another on the same thread. Without clearing, a line about one tenant's event could carry another tenant's ID. The listener doesn't clear them itself, because Spring logs a failed message only after the listener has returned, and that line needs the IDs most.
 
-**JSON in the container, plain text on a laptop.** Log tools can search JSON by field, but people can't read it well. Spring Boot can write both, so this is one setting in the image. Payloads, secrets, keys and endpoint URLs are never logged. A URL can contain a password.
+**JSON in the container, plain text on a laptop.** Log tools can search JSON by field, but people can't read it well. Spring Boot can write both, so this is one setting in the image. Relay never logs payloads, secrets, keys or endpoint URLs. A URL can contain a password. Spring's own debug logging, which is off, would show payloads and URLs.
 
 **Events are counted after their transaction has ended.** Counting inside it would include events that were rolled back. That is why the transaction moved to its own class, `EventStore`.
 
