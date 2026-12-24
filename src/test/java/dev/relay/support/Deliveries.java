@@ -41,6 +41,47 @@ public class Deliveries {
     return ids;
   }
 
+  /** A failed attempt from this long ago. Without a status code, there was no answer. */
+  public void fail(
+      Api.Tenant tenant,
+      Subscribers.Endpoint endpoint,
+      Integer statusCode,
+      String error,
+      Duration ago) {
+    addAttempt(add(tenant, endpoint), endpoint, statusCode, 42L, error, ago);
+  }
+
+  public void succeed(Api.Tenant tenant, Subscribers.Endpoint endpoint, Duration ago) {
+    addAttempt(add(tenant, endpoint), endpoint, 200, 42L, null, ago);
+  }
+
+  /** Not sent, as when the circuit breaker is open. */
+  public void skip(Api.Tenant tenant, Subscribers.Endpoint endpoint, Duration ago) {
+    addAttempt(add(tenant, endpoint), endpoint, null, null, "Not sent", ago);
+  }
+
+  private void addAttempt(
+      UUID delivery,
+      Subscribers.Endpoint endpoint,
+      Integer statusCode,
+      Long latencyMs,
+      String error,
+      Duration ago) {
+    jdbc.update(
+        """
+        INSERT INTO delivery_attempts (id, delivery_id, endpoint_id, attempt_number, status_code,
+          latency_ms, error, attempted_at)
+        VALUES (?, ?, ?, 1, ?, ?, ?, now() - make_interval(secs => ?))
+        """,
+        UUID.randomUUID(),
+        delivery,
+        endpoint.id(),
+        statusCode,
+        latencyMs,
+        error,
+        ago.toSeconds());
+  }
+
   public void setAttempts(UUID id, int count) {
     jdbc.update("UPDATE deliveries SET attempt_count = ? WHERE id = ?", count, id);
   }

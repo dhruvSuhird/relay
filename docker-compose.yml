@@ -81,6 +81,8 @@ services:
       RELAY_JWT_KEY: ${RELAY_JWT_KEY:-}
       RELAY_ALLOW_HTTP_ENDPOINTS: ${RELAY_ALLOW_HTTP_ENDPOINTS:-false}
       RELAY_ALLOW_PRIVATE_ADDRESSES: ${RELAY_ALLOW_PRIVATE_ADDRESSES:-false}
+      # Optional. Without it, there are no diagnoses.
+      RELAY_GEMINI_API_KEY: ${RELAY_GEMINI_API_KEY:-}
       # Lets Prometheus fetch metrics over the Compose network. Port 8081 isn't published.
       RELAY_MANAGEMENT_ADDRESS: 0.0.0.0
     ports:

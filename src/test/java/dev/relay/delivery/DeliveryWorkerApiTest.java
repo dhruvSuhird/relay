@@ -196,6 +196,26 @@ class DeliveryWorkerApiTest {
     assertDeadWithoutSending();
   }
 
+  @Test
+  void aFifthFailureInARowAsksForADiagnosis() {
+    subscriber.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(500)));
+    for (int i = 0; i < 4; i++) {
+      process(deliveries.add(tenant, endpoint));
+    }
+    assertThat(diagnoses()).isZero();
+
+    process(delivery);
+
+    assertThat(diagnoses()).isEqualTo(1);
+  }
+
+  private int diagnoses() {
+    return jdbc.queryForObject(
+        "SELECT count(*) FROM diagnoses WHERE endpoint_id = ? AND status = 'WAITING'",
+        Integer.class,
+        endpoint.id());
+  }
+
   /** Must not throw: an error here would block every other endpoint in the Kafka partition. */
   @Test
   void recordsAFailureWhenTheSigningSecretCannotBeRead() {

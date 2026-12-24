@@ -22,6 +22,7 @@ class RoleApiTest {
       List.of(
           "GET /v1/endpoints",
           "GET /v1/endpoints/{id}",
+          "GET /v1/endpoints/{id}/diagnosis",
           "GET /v1/deliveries",
           "GET /v1/deliveries/{id}/attempts");
 
