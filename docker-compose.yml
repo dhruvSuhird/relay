@@ -4,7 +4,8 @@ name: relay
 services:
   postgres:
     image: postgres:16.16-alpine
-    command: postgres -c shared_buffers=64MB -c max_connections=30
+    # Enough for two instances of Relay with 20 connections each.
+    command: postgres -c shared_buffers=64MB -c max_connections=50
     environment:
       POSTGRES_DB: relay
       POSTGRES_USER: relay

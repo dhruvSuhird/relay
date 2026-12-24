@@ -16,7 +16,8 @@ spring:
     username: ${RELAY_DB_USER:relay}
     password: ${RELAY_DB_PASSWORD:}
     hikari:
-      maximum-pool-size: 10
+      # Per instance. Postgres must allow at least this many for each one (max_connections).
+      maximum-pool-size: 20
   data:
     redis:
       url: ${RELAY_REDIS_URL:redis://localhost:6380}
