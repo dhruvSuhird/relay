@@ -59,6 +59,22 @@ class OutboxRepository {
         .list();
   }
 
+  /**
+   * @param oldestSeconds how long the oldest one has been waiting; 0 if there is none
+   */
+  record Waiting(double events, double oldestSeconds) {}
+
+  Waiting countWaiting() {
+    return jdbc.sql(
+            """
+            SELECT count(*) AS events,
+              coalesce(extract(epoch FROM now() - min(created_at)), 0) AS oldest_seconds
+            FROM outbox WHERE published_at IS NULL
+            """)
+        .query((row, n) -> new Waiting(row.getDouble("events"), row.getDouble("oldest_seconds")))
+        .single();
+  }
+
   void markPublished(List<Long> ids, Instant now) {
     if (ids.isEmpty()) {
       return;

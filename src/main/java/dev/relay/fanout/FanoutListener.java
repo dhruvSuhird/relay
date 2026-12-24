@@ -1,5 +1,6 @@
 package dev.relay.fanout;
 
+import dev.relay.common.logging.LogContext;
 import dev.relay.common.messaging.MessageReader;
 import dev.relay.common.messaging.Topics;
 import dev.relay.delivery.DeliveryQueue;
@@ -36,6 +37,8 @@ class FanoutListener {
       concurrency = "${relay.kafka.events-partitions}")
   void onEvent(@Payload(required = false) String message) {
     EventMessage event = messages.read(message, EventMessage.class);
+    // Stays open for the error handler. KafkaListenerConfig clears it after each message.
+    LogContext.open().tenant(event.tenantId()).event(event.eventId());
     List<UUID> subscribers = endpoints.findSubscribers(event.tenantId(), event.type());
     // Called even without subscribers: an earlier try may have saved deliveries but not sent them.
     deliveries.enqueue(event.tenantId(), event.eventId(), subscribers);

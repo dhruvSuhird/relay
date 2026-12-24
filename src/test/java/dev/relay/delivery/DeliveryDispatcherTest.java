@@ -21,7 +21,8 @@ class DeliveryDispatcherTest {
   private final DeliveryWorker worker = mock();
   private final DeliveryStore deliveries = mock();
   private final SendingSlots slots = new SendingSlots(1, 1);
-  private final DeliveryDispatcher dispatcher = new DeliveryDispatcher(worker, deliveries, slots);
+  private final DeliveryDispatcher dispatcher =
+      new DeliveryDispatcher(worker, deliveries, slots, mock());
   private final DeliveryMessage message =
       new DeliveryMessage(
           UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());

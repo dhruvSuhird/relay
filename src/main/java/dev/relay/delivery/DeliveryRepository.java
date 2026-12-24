@@ -63,14 +63,15 @@ class DeliveryRepository {
       UUID eventId,
       UUID endpointId,
       Instant claimedAt,
-      int attemptsThisRound) {}
+      int attemptsThisRound,
+      boolean replayed) {}
 
   /** Locks the row, so two workers can't both see it as free. */
   Optional<Current> findAndLock(UUID id) {
     return jdbc.sql(
             """
             SELECT status, event_id, endpoint_id, claimed_at,
-              attempt_count - replayed_after AS attempts_this_round
+              attempt_count - replayed_after AS attempts_this_round, replayed_after > 0 AS replayed
             FROM deliveries
             WHERE id = :id FOR UPDATE
             """)
@@ -81,7 +82,8 @@ class DeliveryRepository {
                 uuid(row, "event_id"),
                 uuid(row, "endpoint_id"),
                 instant(row, "claimed_at"),
-                row.getInt("attempts_this_round")))
+                row.getInt("attempts_this_round"),
+                row.getBoolean("replayed")))
         .optional();
   }
 
@@ -110,13 +112,20 @@ class DeliveryRepository {
         .update();
   }
 
-  record LostClaim(UUID deliveryId, Instant claimedAt, int attemptsThisRound) {}
+  record LostClaim(
+      UUID deliveryId,
+      UUID tenantId,
+      UUID eventId,
+      UUID endpointId,
+      Instant claimedAt,
+      int attemptsThisRound) {}
 
   /** Locks the rows and skips those that another instance has locked, instead of waiting. */
   List<LostClaim> lockExpiredClaims(Instant claimedBefore, int limit) {
     return jdbc.sql(
             """
-            SELECT id, claimed_at, attempt_count - replayed_after AS attempts_this_round
+            SELECT id, tenant_id, event_id, endpoint_id, claimed_at,
+              attempt_count - replayed_after AS attempts_this_round
             FROM deliveries
             WHERE status = 'IN_FLIGHT' AND claimed_at < :claimedBefore
             ORDER BY claimed_at LIMIT :limit
@@ -126,7 +135,12 @@ class DeliveryRepository {
         .param("limit", limit)
         .query((row, n) ->
             new LostClaim(
-                uuid(row, "id"), instant(row, "claimed_at"), row.getInt("attempts_this_round")))
+                uuid(row, "id"),
+                uuid(row, "tenant_id"),
+                uuid(row, "event_id"),
+                uuid(row, "endpoint_id"),
+                instant(row, "claimed_at"),
+                row.getInt("attempts_this_round")))
         .list();
   }
 
@@ -174,6 +188,17 @@ class DeliveryRepository {
                 uuid(row, "event_id"),
                 uuid(row, "endpoint_id")))
         .list();
+  }
+
+  long countDueRetries(Instant now) {
+    return jdbc.sql(
+            """
+            SELECT count(*) FROM deliveries
+            WHERE status = 'RETRY_SCHEDULED' AND next_retry_at <= :now
+            """)
+        .param("now", utc(now))
+        .query(Long.class)
+        .single();
   }
 
   void markPending(List<UUID> ids, Instant now) {
@@ -238,7 +263,10 @@ class DeliveryRepository {
         == 1;
   }
 
-  void addAttempt(UUID deliveryId, SendResult result, Instant attemptedAt) {
+  /**
+   * @return the number of this attempt
+   */
+  int addAttempt(UUID deliveryId, SendResult result, Instant attemptedAt) {
     int number =
         jdbc.sql(
                 """
@@ -262,6 +290,7 @@ class DeliveryRepository {
         .param("error", result.error())
         .param("attemptedAt", utc(attemptedAt))
         .update();
+    return number;
   }
 
   record DeliveryView(

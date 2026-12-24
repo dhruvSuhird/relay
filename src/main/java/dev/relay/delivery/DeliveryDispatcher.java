@@ -1,5 +1,6 @@
 package dev.relay.delivery;
 
+import dev.relay.delivery.DeliveryMetrics.Reason;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.slf4j.Logger;
@@ -21,18 +22,25 @@ class DeliveryDispatcher implements AutoCloseable {
   private final DeliveryWorker worker;
   private final DeliveryStore deliveries;
   private final SendingSlots slots;
+  private final DeliveryMetrics metrics;
   private final ExecutorService threads =
       Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("send-", 0).factory());
 
-  DeliveryDispatcher(DeliveryWorker worker, DeliveryStore deliveries, SendingSlots slots) {
+  DeliveryDispatcher(
+      DeliveryWorker worker,
+      DeliveryStore deliveries,
+      SendingSlots slots,
+      DeliveryMetrics metrics) {
     this.worker = worker;
     this.deliveries = deliveries;
     this.slots = slots;
+    this.metrics = metrics;
   }
 
   void dispatch(DeliveryMessage message) {
     if (!slots.tryTake(message.tenantId())) {
       deliveries.postpone(message.deliveryId());
+      metrics.postponed(Reason.SLOTS);
       return;
     }
     Runnable send = null;
@@ -50,11 +58,13 @@ class DeliveryDispatcher implements AutoCloseable {
 
   private void start(Runnable send, DeliveryMessage message) {
     threads.execute(() -> {
-      try {
+      try (var ids = message.logContext()) {
         send.run();
       } catch (RuntimeException e) {
         // Most likely the database is down, so this can't be saved either.
-        log.warn("Delivery {} is sent again once its claim expires", message.deliveryId(), e);
+        try (var ids = message.logContext()) {
+          log.warn("The delivery is sent again once its claim expires", e);
+        }
       } finally {
         slots.giveBack(message.tenantId());
       }

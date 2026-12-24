@@ -14,6 +14,7 @@ import dev.relay.ratelimit.RateLimiter;
 import dev.relay.support.Api;
 import dev.relay.support.ApiTest;
 import dev.relay.support.Deliveries;
+import dev.relay.support.Metrics;
 import dev.relay.support.Subscribers;
 import java.time.Duration;
 import java.util.List;
@@ -39,6 +40,7 @@ class DeliveryDispatcherApiTest {
   @Autowired Api api;
   @Autowired Subscribers subscribers;
   @Autowired Deliveries deliveries;
+  @Autowired Metrics metrics;
   @Autowired JdbcTemplate jdbc;
   @Autowired DeliveryDispatcher dispatcher;
   @Autowired RateLimiter limiter;
@@ -67,6 +69,7 @@ class DeliveryDispatcherApiTest {
 
   @Test
   void aTenantWithoutAFreeSlotWaitsWithoutLosingAnAttempt() {
+    double putBack = metrics.count("relay.deliveries.postponed", "reason", "slots");
     List<UUID> sending = deliveries.add(noisy, slow, SLOTS);
     UUID tooMany = deliveries.add(noisy, slow);
     var quiet = api.createTenant();
@@ -78,6 +81,8 @@ class DeliveryDispatcherApiTest {
     dispatch(quiet, fast, other);
 
     assertThat(deliveries.status(tooMany)).isEqualTo("RETRY_SCHEDULED");
+    assertThat(metrics.count("relay.deliveries.postponed", "reason", "slots") - putBack)
+        .isEqualTo(1);
     assertThat(deliveries.attempts(tooMany)).isZero();
     assertThat(secondsUntilRetry(tooMany)).isBetween(0.0, 1.0);
     awaitStatus(List.of(other), "SUCCEEDED");
