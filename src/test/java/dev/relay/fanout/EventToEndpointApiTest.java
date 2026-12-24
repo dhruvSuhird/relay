@@ -30,10 +30,12 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
@@ -69,6 +71,12 @@ class EventToEndpointApiTest {
   @AfterAll
   static void stopListeners(@Autowired KafkaListenerEndpointRegistry listeners) {
     listeners.getListenerContainers().forEach(MessageListenerContainer::stop);
+  }
+
+  /** After a failure, the listener leaves its log IDs to Kafka's error handler. */
+  @AfterEach
+  void removeLogIds() {
+    MDC.clear();
   }
 
   @BeforeEach
