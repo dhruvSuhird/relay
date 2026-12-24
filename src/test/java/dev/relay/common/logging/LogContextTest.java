@@ -29,4 +29,19 @@ class LogContextTest {
 
     assertThat(MDC.getCopyOfContextMap()).containsOnlyKeys("requestId");
   }
+
+  @Test
+  void givesBackTheIdThatWasThereBefore() {
+    UUID outer = UUID.randomUUID();
+    UUID inner = UUID.randomUUID();
+
+    try (var outside = LogContext.open().event(outer)) {
+      try (var inside = LogContext.open().event(inner)) {
+        assertThat(MDC.get("eventId")).isEqualTo(inner.toString());
+      }
+      assertThat(MDC.get("eventId")).isEqualTo(outer.toString());
+    }
+
+    assertThat(MDC.get("eventId")).isNull();
+  }
 }
