@@ -27,6 +27,13 @@ class AdminTokensTest {
   }
 
   @Test
+  void aTokenNeverPrintsItself() {
+    var issued = tokens.issue();
+
+    assertThat(issued.toString()).doesNotContain(issued.token());
+  }
+
+  @Test
   void refusesAnExpiredToken() {
     assertThat(tokens.isValid(issuedAgo(Duration.ofMinutes(29)))).isTrue();
     // Instances may disagree about the time by up to a minute.

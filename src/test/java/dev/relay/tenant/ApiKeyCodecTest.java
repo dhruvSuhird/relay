@@ -2,6 +2,7 @@ package dev.relay.tenant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
@@ -59,5 +60,10 @@ class ApiKeyCodecTest {
     GeneratedApiKey key = codec.generate();
 
     assertThat(key.toString()).doesNotContain(key.plaintext()).contains(key.prefix());
+    var tenant = new Tenant("Acme", Instant.now());
+    var saved = new ApiKey(tenant, "Default", Role.TENANT_OWNER, key, Instant.now());
+    assertThat(new CreatedApiKey(saved, key.plaintext()).toString())
+        .doesNotContain(key.plaintext())
+        .contains(key.prefix());
   }
 }

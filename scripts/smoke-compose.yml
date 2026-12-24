@@ -1,0 +1,23 @@
+# Used by smoke-test.sh together with docker-compose.yml: adds a subscriber and frees all ports but
+# one, so the test can run next to your own containers.
+services:
+  postgres:
+    ports: !reset []
+  kafka:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  relay:
+    ports: !override
+      - "127.0.0.1::8080"
+    environment:
+      RELAY_ALLOW_HTTP_ENDPOINTS: "true"
+      RELAY_ALLOW_PRIVATE_ADDRESSES: "true"
+  subscriber:
+    image: wiremock/wiremock:3.13.3
+    command: --port 8080
+    environment:
+      JAVA_OPTS: -Xmx128m
+    ports:
+      - "127.0.0.1::8080"
+    mem_limit: 256m

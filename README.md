@@ -1,8 +1,10 @@
 # Relay
 
+[![CI](https://github.com/dhruvSuhird/relay/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dhruvSuhird/relay/actions/workflows/ci.yml)
+
 A multi-tenant webhook delivery platform in Java 21 and Spring Boot. Apps send Relay an event, and Relay delivers it to every subscriber.
 
-**Status:** Milestone 5 of 8. Relay accepts events, delivers them, signed, to every subscribed endpoint, and retries failed deliveries. Limits keep one tenant from slowing down the others. What comes next is in [the plan](docs/PLAN.md).
+**Status:** Milestone 6 of 8. Relay accepts events, delivers them, signed, to every subscribed endpoint, and retries failed deliveries. Limits keep one tenant from slowing down the others. What comes next is in [the plan](docs/PLAN.md).
 
 ## Run it
 
@@ -12,6 +14,13 @@ You need JDK 21 and Docker with Compose.
 2. Start Postgres, Kafka and Redis: `docker compose up -d --wait`. Relay also runs without Redis, but then without rate limits.
 3. Start the app: `./mvnw spring-boot:run`
 4. Check it: `curl localhost:8080/actuator/health`
+
+To run Relay itself in a container too, replace step 3 with these two commands. The first one builds the jar, which the image then contains.
+
+```sh
+./mvnw package -DskipTests
+docker compose --profile app up -d --build --wait
+```
 
 Postgres listens on port 5433 and Redis on 6380, so they don't clash with copies already installed on your machine.
 
@@ -159,7 +168,13 @@ Lists take `page` (from 0) and `size` (up to 100). Errors use the RFC 7807 probl
 
 ## Test it
 
-`./mvnw verify` runs all tests and the format check. Docker must be running, because the API tests start their own Postgres, Kafka and Redis. `./mvnw spotless:apply` fixes formatting.
+`./mvnw verify` runs all tests and checks the format and the coverage. Docker must be running, because the API tests start their own Postgres, Kafka and Redis. `./mvnw spotless:apply` fixes formatting.
+
+Every package needs at least 80% of its lines and branches covered. The report is in `target/site/jacoco/index.html`.
+
+`scripts/smoke-test.sh` starts the Docker image with everything it needs and sends one event through it, including a retry. It needs `jq`, `openssl` and a jar from `./mvnw package`, and it doesn't touch your own containers or data.
+
+CI does all of this for every pull request, and only a green one can be merged. The run's page shows the coverage of each module.
 
 ## Decisions
 

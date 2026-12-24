@@ -169,7 +169,8 @@ Eight milestones, about one a week. Each one ends with green tests, a merged pul
 6. **Tests and CI (week 6)**
    - Testcontainers integration tests for Postgres, Kafka and Redis
    - GitHub Actions: build, test, coverage report, Docker image
-   - Done when: CI is green on every pull request, and coverage on core modules is at least 80%
+   - Smoke test that sends an event through the finished image
+   - Done when: CI is green on every pull request, and every core package has at least 80% of its lines and branches covered
    - Learn: the testing pyramid, test isolation
 7. **Observability and load (week 7)**
    - Custom metrics, Grafana dashboard, JSON logs with correlation IDs

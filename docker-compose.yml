@@ -65,6 +65,40 @@ services:
       timeout: 3s
       retries: 10
 
+  # Only starts with --profile app. Build the jar first: ./mvnw package
+  relay:
+    profiles: [app]
+    build: .
+    image: relay:local
+    environment:
+      RELAY_DB_URL: jdbc:postgresql://postgres:5432/relay
+      RELAY_KAFKA_SERVERS: kafka:29092
+      RELAY_REDIS_URL: redis://redis:6379
+      RELAY_DB_PASSWORD: ${RELAY_DB_PASSWORD}
+      RELAY_ADMIN_KEY: ${RELAY_ADMIN_KEY:-}
+      RELAY_ENCRYPTION_KEY: ${RELAY_ENCRYPTION_KEY:-}
+      RELAY_JWT_KEY: ${RELAY_JWT_KEY:-}
+      RELAY_ALLOW_HTTP_ENDPOINTS: ${RELAY_ALLOW_HTTP_ENDPOINTS:-false}
+      RELAY_ALLOW_PRIVATE_ADDRESSES: ${RELAY_ALLOW_PRIVATE_ADDRESSES:-false}
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    mem_limit: 640m
+    # Long enough to finish what is being sent. Docker's default is 10 seconds.
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 60s
+
 volumes:
   postgres-data:
   kafka-data:

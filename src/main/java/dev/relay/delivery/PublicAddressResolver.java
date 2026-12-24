@@ -81,7 +81,7 @@ class PublicAddressResolver extends AddressResolverGroup<InetSocketAddress> {
   }
 
   /** One private address among several is enough to refuse, since the client may try them all. */
-  private static void finishAll(
+  static void finishAll(
       Future<List<InetSocketAddress>> found, Promise<List<InetSocketAddress>> promise) {
     if (!found.isSuccess()) {
       promise.setFailure(found.cause());

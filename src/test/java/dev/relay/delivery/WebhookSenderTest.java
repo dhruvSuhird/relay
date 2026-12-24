@@ -33,7 +33,9 @@ class WebhookSenderTest {
 
   @RegisterExtension
   static WireMockExtension subscriber =
-      WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
+      WireMockExtension.newInstance()
+          .options(wireMockConfig().dynamicPort().dynamicHttpsPort())
+          .build();
 
   private final WebhookSender sender =
       new WebhookSender(true, Duration.ofMillis(500), TOTAL_TIMEOUT);
@@ -200,6 +202,18 @@ class WebhookSenderTest {
 
     assertThat(result.succeeded()).isFalse();
     assertThat(result.statusCode()).isNull();
+  }
+
+  /** The fake subscriber's certificate is one that it made itself. */
+  @Test
+  void refusesAnHttpsServerThatCannotProveWhoItIs() {
+    subscriber.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(200)));
+
+    SendResult result = send("https://localhost:" + subscriber.getHttpsPort() + "/hooks");
+
+    assertThat(result.error()).contains("TLS");
+    assertThat(result.statusCode()).isNull();
+    subscriber.verify(0, WireMock.anyRequestedFor(anyUrl()));
   }
 
   /** Plain addresses, a name that resolves to one, and unusual spellings of 127.0.0.1. */
