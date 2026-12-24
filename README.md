@@ -2,15 +2,61 @@
 
 [![CI](https://github.com/dhruvSuhird/relay/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dhruvSuhird/relay/actions/workflows/ci.yml)
 
-A multi-tenant webhook delivery platform in Java 21 and Spring Boot. Apps send Relay an event, and Relay delivers it to every subscriber.
+Relay delivers webhooks. Your app sends it an event once, and Relay gets it to every subscriber: signed, repeated until it arrives, and without one customer slowing down another.
 
-**Status:** Milestone 7 of 8. Relay accepts events, delivers them, signed, to every subscribed endpoint, and retries failed deliveries. Limits keep one tenant from slowing down the others, and a dashboard shows how it is doing. What comes next is in [the plan](docs/PLAN.md).
+**Why it's needed:** calling a customer's URL is one line of code. But that server may be down for an hour, answer slowly, or be a fake. Your own app may crash halfway through. And one customer with a million events shouldn't delay everyone else's. Every product that sends webhooks has to solve this, and Relay solves it once.
+
+![The demo: one event reaches three subscribers, a failed delivery is repeated, and a broken endpoint gets an explanation](docs/demo.gif)
+
+## See it in a minute
+
+You need Docker, JDK 21, `jq` and `openssl`.
+
+```sh
+git clone https://github.com/dhruvSuhird/relay.git
+cd relay
+scripts/demo.sh
+```
+
+The demo starts Relay in containers of its own, shows what is in the picture above, and removes everything at the end. The first run also downloads images and libraries, which takes a few minutes.
+
+## How it works
+
+```mermaid
+flowchart LR
+  app[Your app] -->|POST /v1/events| api[Intake]
+  api -->|event + outbox,<br>one transaction| db[(Postgres)]
+  db --> outbox[Outbox relay]
+  outbox -->|relay.events| fanout[Fan-out:<br>who wants it?]
+  fanout -->|relay.deliveries| worker[Delivery:<br>limit, sign, send]
+  worker -->|signed POST| subs[Subscribers]
+  worker -->|every attempt| db
+  db -->|due again| retry[Retries]
+  retry --> worker
+  worker -->|after 10 attempts| dead[Dead letters:<br>replay by API]
+  worker -.->|5 failures in a row| ai[AI diagnosis]
+  redis[(Redis)] -.->|rate limits| worker
+```
+
+It is one Spring Boot app with a package per step, and `relay.events` and `relay.deliveries` are Kafka topics. You can run several instances side by side.
+
+| When this happens | Relay does this |
+| --- | --- |
+| Kafka is down | Still accepts events, because they are saved in Postgres first, and sends them once Kafka is back |
+| A subscriber is down | Tries again up to 10 times over 7.5 to 15 hours, then keeps the event for a replay |
+| An instance crashes while sending | Another one takes over after 30 seconds. The subscriber may get the event twice, but with the same ID. |
+| The same event is sent twice | Creates it only once, thanks to the `Idempotency-Key` |
+| One tenant sends far too much | Slows down that tenant, not the others |
+| An endpoint keeps failing | Stops sending to it except for a test every 10 seconds, and asks an AI what is probably wrong |
+| Redis or the AI is down | Delivers as before, without rate limits or without diagnoses |
+
+It is built with Java 21, Spring Boot 4, PostgreSQL, Kafka, Redis, Resilience4j and Spring AI. Tests use Testcontainers, WireMock and k6. The reasons behind the design are in [docs/decisions](docs/decisions/), and the plan it followed is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Run it
 
 You need JDK 21 and Docker with Compose.
 
-1. Create your local settings: `cp .env.example .env`, then fill in the four empty values. Use `openssl rand -hex 16` for the database password and `openssl rand -base64 32` for each key.
+1. Create your local settings: `cp .env.example .env`, then fill in the first four empty values. Use `openssl rand -hex 16` for the database password and `openssl rand -base64 32` for each key.
 2. Start Postgres, Kafka and Redis: `docker compose up -d --wait`. Relay also runs without Redis, but then without rate limits.
 3. Start the app: `./mvnw spring-boot:run`
 4. Check it: `curl localhost:8081/actuator/health`. Port 8081 only answers requests from the same machine.
@@ -135,6 +181,22 @@ The numbers are settings under `relay.delivery.retry` in `application.yml`.
 
 If at least 80% of an endpoint's last 10 attempts failed (and at least 5), it shows as `FAILING`. Relay then stops sending to it, except for a test request about every 10 seconds, until one succeeds. Deliveries that come due in the meantime use up an attempt without being sent.
 
+## Find out why an endpoint fails
+
+After 5 failures in a row, Relay asks Google's Gemini what is probably wrong. Owners and viewers can read the answer:
+
+```sh
+curl localhost:8080/v1/endpoints/$ENDPOINT_ID/diagnosis -H "Authorization: Bearer $API_KEY"
+```
+
+It contains a summary, the likely cause, up to three next steps, the failures it is based on, and whether the endpoint has worked again since. An AI can be wrong, so treat it as a hint.
+
+To turn this on, put a key from [Google AI Studio](https://aistudio.google.com/apikey) into `.env` as `RELAY_GEMINI_API_KEY`. Without a key, Relay does everything else as usual.
+
+**What Google gets to see:** for up to 20 failures, the status code, the kind of failure (such as "no answer in time"), the response time and how long ago it was. It never gets payloads, URLs, names, IDs, keys or secrets. On the free tier, Google may use this data to improve its products. For real customers, use the paid tier; for users in the EU, the UK or Switzerland, Google requires it.
+
+Relay asks at most once per hour for each endpoint, 10 times a day for each tenant and 100 times a day in total. These limits and the model are settings under `relay.diagnosis`.
+
 ## Limits
 
 Each tenant can make 50 API requests per second, with bursts of up to 100. Beyond that, Relay answers 429, and `Retry-After` says how many seconds to wait. Sending the event again with the same `Idempotency-Key` is safe.
@@ -177,6 +239,7 @@ Every answer of the API also has a `Relay-Request-Id` header, which finds that r
 | `PATCH /v1/endpoints/{id}` | Change the URL, event types or status | Owner |
 | `DELETE /v1/endpoints/{id}` | Delete an endpoint | Owner |
 | `POST /v1/endpoints/{id}/rotate-secret` | Issue a new signing secret | Owner |
+| `GET /v1/endpoints/{id}/diagnosis` | Read the latest AI diagnosis; 404 if there is none | Viewer |
 | `POST /v1/events` | Send an event; needs an `Idempotency-Key` header | Owner |
 | `GET /v1/deliveries` | List deliveries; filter with `?status=` | Viewer |
 | `GET /v1/deliveries/{id}/attempts` | List every attempt for one delivery | Viewer |
@@ -192,7 +255,9 @@ Lists take `page` (from 0) and `size` (up to 100). Errors use the RFC 7807 probl
 
 Every package needs at least 80% of its lines and branches covered. The report is in `target/site/jacoco/index.html`.
 
-`scripts/smoke-test.sh` starts the Docker image with everything it needs and sends one event through it, including a retry. It needs `jq`, `openssl` and a jar from `./mvnw package`, and it doesn't touch your own containers or data.
+`scripts/smoke-test.sh` starts the Docker image with everything it needs and sends events through it, including a retry and a diagnosis from a fake Google. It needs `jq`, `openssl` and a jar from `./mvnw package`, and it doesn't touch your own containers or data.
+
+`scripts/check-diagnoses.sh` asks the real Gemini about eight typical problems and saves the answers for you to read. Run it after changing the model or the prompt. It needs your key and makes 24 requests.
 
 CI does all of this for every pull request, and only a green one can be merged. The run's page shows the coverage of each module.
 
@@ -208,7 +273,3 @@ load-tests/run.sh delivery   # the time from sending to arrival
 load-tests/run.sh failing    # the same while 1 of 5 subscribers fails
 load-tests/run.sh recovery   # two instances, subscriber down for 10 minutes
 ```
-
-## Decisions
-
-The reasons behind the design are in [docs/decisions](docs/decisions/).

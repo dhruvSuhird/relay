@@ -23,11 +23,11 @@ We are building **Relay** (working name, rename freely), a multi-tenant webhook 
 - 16 GB RAM recommended. With 8 GB, start only the containers each step needs.
 - Postman or Bruno, for trying the API by hand
 - k6, from Milestone 7
-- Ollama with `llama3.2`, from Milestone 8. An LLM API key is optional; never commit it.
+- A key for Google's Gemini API, from Milestone 8. It is optional: without one, there are only no diagnoses. Never commit it.
 
 ## Tech stack
 
-Everything is free and runs locally in Docker; nothing needs a paid account.
+Everything is free and runs locally in Docker, except the AI, which is Google's Gemini on its free tier. Nothing needs a paid account.
 
 | Layer | Choice | What it covers |
 | --- | --- | --- |
@@ -39,11 +39,10 @@ Everything is free and runs locally in Docker; nothing needs a paid account.
 | Resilience | Resilience4j circuit breaker | Failure isolation |
 | HTTP client | Spring WebClient with strict timeouts | Outbound calls done safely |
 | Security | Spring Security, hashed API keys, JWT for admins, HMAC-SHA256 signing, AES-GCM secret encryption | RBAC, secrets handling |
-| AI | Spring AI with Ollama locally; any LLM API works too | Practical AI in a backend |
+| AI | Spring AI with Google's Gemini API | Practical AI in a backend |
 | Testing | JUnit 5, Mockito, Testcontainers, WireMock, k6 with nginx as the subscriber | The full testing pyramid |
 | Observability | Micrometer, Prometheus, Grafana, JSON logs with correlation IDs | Monitoring, debugging |
 | DevOps | Docker, Docker Compose, GitHub Actions | CI/CD |
-| Dashboard (optional) | Angular | Full-stack demo |
 
 ## Architecture and project structure
 
@@ -58,7 +57,8 @@ Producer app -> Ingestion API -> PostgreSQL (event + outbox, one transaction)
   -> Delivery worker (rate limit, circuit breaker, HMAC sign, HTTP send, record attempt)
   -> Subscriber endpoints
 On failure: Retry scheduler (exponential backoff + jitter, SKIP LOCKED)
-After the last attempt: Dead-letter queue (relay.dead-letter) -> replay API + AI diagnosis
+After 5 failures in a row: AI diagnosis, in the background
+After the last attempt: Dead-letter queue (relay.dead-letter) -> replay API
 ```
 
 The API saves each event and its outbox row in one transaction, so Kafka can be down without losing anything. The delivery worker is the core: it checks Redis rate limits and the circuit breaker, signs the payload and records every attempt.
@@ -105,8 +105,8 @@ relay/
 | `events` | id, tenant\_id, type, payload (JSONB), idempotency\_key, created\_at | Unique on (tenant\_id, idempotency\_key) |
 | `outbox` | id, event\_id, published\_at | Written in the same transaction as the event |
 | `deliveries` | id, event\_id, endpoint\_id, status, attempt\_count, next\_retry\_at, last\_status\_code | Index on (status, next\_retry\_at) for the retry scheduler |
-| `delivery_attempts` | id, delivery\_id, status\_code, latency\_ms, error, attempted\_at | One row per try |
-| `diagnoses` | id, endpoint\_id, summary, created\_at | The AI’s explanation |
+| `delivery_attempts` | id, delivery\_id, endpoint\_id, status\_code, latency\_ms, error, attempted\_at | One row per try |
+| `diagnoses` | id, tenant\_id, endpoint\_id, status, evidence (JSONB), summary, likely\_cause, next\_steps\[\], created\_at | The AI’s explanation and the numbers it is based on |
 
 Delivery status moves: `PENDING` → `IN_FLIGHT` → `SUCCEEDED`, or → `RETRY_SCHEDULED` → back to `IN_FLIGHT`, and after the last attempt → `DEAD`.
 
@@ -178,8 +178,8 @@ Eight milestones, about one a week. Each one ends with green tests, a merged pul
    - Done when: `docs/load-test.md` has before/after numbers you measured yourself
    - Learn: p95 vs average, connection pools, indexes, Kafka consumer lag
 8. **AI diagnosis and polish (week 8)**
-   - After 5 failures in a row, send only status codes and error messages (never payloads or secrets) to the LLM, and store the diagnosis
-   - README, architecture diagram, demo GIF; Angular dashboard if time allows
+   - After 5 failures in a row, send only status codes, fixed kinds of failure and times (never payloads, URLs or secrets) to Gemini, and store the diagnosis
+   - README, architecture diagram, demo script and GIF
    - Done when: a stranger can run the project from the README and understand it in 5 minutes
    - Learn: prompt design, keeping private data out of prompts
 

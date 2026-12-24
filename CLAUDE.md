@@ -2,16 +2,15 @@
 
 Multi-tenant webhook delivery platform. Other apps send events; Relay delivers each one to every subscriber with retries, signing and rate limits. The full plan is in `docs/PLAN.md`: read the section for the current milestone before starting work.
 
-**Current milestone: 7 (Observability and load).** Update this line when a milestone starts. Don't build things that belong to a later milestone.
+**Current milestone: 8 (AI diagnosis and polish).** Update this line when a milestone starts. Don't build things that belong to a later milestone.
 
 ## Stack
 
 - Java 21, Spring Boot 4.2 (exact version in `pom.xml`), Maven, Spotless
 - PostgreSQL 16 with Flyway, Apache Kafka (KRaft), Redis with Bucket4j, Resilience4j
+- Spring AI with Google's Gemini API, only for diagnoses
 - JUnit 5, Mockito, Testcontainers, WireMock, k6
 - Prometheus and Grafana (`monitoring/`)
-
-Milestone 8 adds Spring AI.
 
 ## Package layout
 
@@ -45,6 +44,8 @@ Flyway migrations are in `src/main/resources/db/migration/`. Never edit a migrat
 - Run `./mvnw verify` before saying a task is done. It fails if a package has less than 80% of its lines or branches covered.
 - After changing the image, `docker-compose.yml` or default settings, also run `scripts/smoke-test.sh`.
 - Never put a tenant, endpoint or event ID into a metric, or a payload, secret, key or URL into a log line.
+- Only numbers and Relay's own fixed kinds of failure may go to the AI. Never send it text from a tenant, a subscriber or an error message.
+- After changing the AI model or the prompt, run `scripts/check-diagnoses.sh` and read the answers.
 - Numbers in `docs/load-test.md` only come from `load-tests/run.sh`, with the raw results saved next to them.
 
 ## Workflow

@@ -515,6 +515,19 @@
             ],
             "url": "{{baseUrl}}/v1/deliveries/{{deliveryId}}/replay"
           }
+        },
+        {
+          "name": "Read the AI diagnosis (404 if there is none)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{apiKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/endpoints/{{endpointId}}/diagnosis"
+          }
         }
       ]
     },

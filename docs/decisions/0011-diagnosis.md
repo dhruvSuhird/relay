@@ -1,0 +1,21 @@
+# Milestone 8: AI diagnosis
+
+**Relay uses Google's Gemini, not a model on the same machine.** The plan was Ollama with a small local model. That needs about 2 GB of memory, which an 8 GB laptop doesn't have next to Kafka and Postgres, and larger models give better answers. The cost is that data leaves the machine and that Relay depends on Google for this one feature.
+
+**The AI only gets numbers and Relay's own words.** For up to 20 failures, it sees the status code, the kind of failure from a fixed list, the response time and how long ago it was. The class that holds this, `Evidence`, has no field for text. So a payload, URL or secret can't get into the prompt by mistake, and a subscriber can't put instructions for the AI into an error message. The cost is that the AI doesn't see a subscriber's own error message, even when it would help.
+
+**No delivery waits for Google.** After a failure, Relay only notes down that a diagnosis is needed, and a background job asks for it. While Google never answered, deliveries were as fast as without diagnoses. If the job can't note it down, it logs a warning and the delivery goes on.
+
+**Failures are counted from the saved attempts.** The circuit breaker counts too, but only for its own instance, and it forgets everything on a restart. Attempts that were skipped, or that failed because of Relay itself, say nothing about the endpoint and don't count. The cost is one more index on the largest table.
+
+**Two instances never ask twice.** A lock in Postgres makes sure that only one instance at a time adds a request, so the limits are exact too. The job takes a request and sets the time of its next try in the same step. If that instance dies, another one continues.
+
+**There are three limits, because each request can cost money.** One per endpoint per hour, 10 per tenant per day and 100 per day for everyone. The second one keeps a tenant from using up the third. If an endpoint still fails in the same way as before, Relay doesn't ask again, because the answer would be the same.
+
+**An answer must have the right form.** Gemini is told to answer with a summary, a likely cause and one to three steps. Relay checks the form and the length, and otherwise counts it as a failed try. It can't check whether the advice is right, so the API says that an AI wrote it and shows the failures it is based on.
+
+**After an error, Relay tries twice more, then stops.** The pauses are one and five minutes. After any error, the instance leaves Google alone for a minute, so an outage doesn't use up the tries of every endpoint.
+
+**Spring AI is between Relay and Google's library.** Only `GeminiClient` knows which AI it is, so another provider means changing one class. The cost is about 40 more libraries, which make the jar 28 MB larger. Relay doesn't use Spring AI's starter, because that needs a key at startup, and Relay must also run without one.
+
+**Is AI needed here at all?** For an endpoint that always answers 401, a fixed table of explanations would do. It is more useful when the pattern matters, such as timeouts first and then 503, which points to a server that is running out of something.
