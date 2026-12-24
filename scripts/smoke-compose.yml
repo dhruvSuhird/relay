@@ -13,6 +13,9 @@ services:
     environment:
       RELAY_ALLOW_HTTP_ENDPOINTS: "true"
       RELAY_ALLOW_PRIVATE_ADDRESSES: "true"
+      # The subscriber plays Google too, so this needs no real key.
+      RELAY_GEMINI_API_KEY: smoke-test
+      RELAY_DIAGNOSIS_BASEURL: http://subscriber:8080/google
   subscriber:
     image: wiremock/wiremock:3.13.3
     command: --port 8080
