@@ -32,11 +32,20 @@ interface EndpointRepository extends JpaRepository<Endpoint, UUID> {
       nativeQuery = true,
       value =
           """
-          SELECT id FROM endpoints
-          WHERE tenant_id = :tenantId AND deleted_at IS NULL AND status IN ('ACTIVE', 'FAILING')
-            AND :eventType = ANY (event_types)
+          SELECT wanted.tenant_id AS tenantId, wanted.type AS type, e.id AS endpointId
+          FROM unnest(CAST(:tenantIds AS uuid[]), CAST(:types AS text[])) AS wanted (tenant_id, type)
+          JOIN endpoints e ON e.tenant_id = wanted.tenant_id AND wanted.type = ANY (e.event_types)
+          WHERE e.deleted_at IS NULL AND e.status IN ('ACTIVE', 'FAILING')
           """)
-  List<UUID> findActiveSubscribers(UUID tenantId, String eventType);
+  List<Subscriber> findActiveSubscribers(UUID[] tenantIds, String[] types);
+
+  interface Subscriber {
+    UUID getTenantId();
+
+    String getType();
+
+    UUID getEndpointId();
+  }
 
   Optional<Endpoint> findByIdAndStatusInAndDeletedAtIsNull(
       UUID id, Collection<EndpointStatus> statuses);

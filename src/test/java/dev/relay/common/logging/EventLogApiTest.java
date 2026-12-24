@@ -17,6 +17,7 @@ import dev.relay.support.Subscribers;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -130,6 +131,29 @@ class EventLogApiTest {
             logs.lines().stream().filter(l -> l.text().startsWith("Skipping a message")).count()
                 >= 12);
     assertThat(logs.about(eventId)).hasSize(2);
+  }
+
+  /** The error handler needs the IDs of a failed event, so nothing removes them right away. */
+  @Test
+  void idsOfAFailedEventDoNotLeakIntoTheNextOne() {
+    UUID failed = UUID.randomUUID();
+    String unknownEvent =
+        """
+        {"eventId": "%s", "tenantId": "%s", "type": "order.created", "createdAt": "2026-01-01T00:00:00Z"}
+        """
+            .formatted(failed, tenant.id());
+    kafka.send(Topics.EVENTS, 0, "key", unknownEvent).join();
+    await().atMost(Duration.ofSeconds(20)).until(() -> skipped().count() == 1);
+
+    kafka.send(Topics.EVENTS, 0, "key", "not json").join();
+    await().atMost(Duration.ofSeconds(20)).until(() -> skipped().count() == 2);
+
+    assertThat(skipped().toList().getFirst().ids()).containsEntry("eventId", failed.toString());
+    assertThat(skipped().toList().getLast().ids()).doesNotContainKeys("eventId", "tenantId");
+  }
+
+  private Stream<CapturedLogs.Line> skipped() {
+    return logs.lines().stream().filter(line -> line.text().startsWith("Skipping a message"));
   }
 
   /** This line is written after the listener has already failed. */

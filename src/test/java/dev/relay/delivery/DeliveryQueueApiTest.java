@@ -42,19 +42,20 @@ class DeliveryQueueApiTest {
     var event =
         api.postEvent(tenant.key(), "order-1", "{\"type\": \"order.created\", \"payload\": {}}");
     UUID eventId = UUID.fromString(event.string("/id"));
+    var targets = List.of(new DeliveryQueue.Targets(tenant.id(), eventId, List.of(endpoint.id())));
     KafkaTemplate<String, String> brokenKafka = mock();
     when(brokenKafka.send(anyString(), anyString(), anyString()))
         .thenReturn(CompletableFuture.failedFuture(new TimeoutException("No answer")));
     KafkaTopic topic = mock();
     var broken = new DeliveryQueue(repository, topic, brokenKafka, json, clock);
 
-    assertThatThrownBy(() -> broken.enqueue(tenant.id(), eventId, List.of(endpoint.id())))
+    assertThatThrownBy(() -> broken.enqueue(targets))
         .hasRootCauseInstanceOf(TimeoutException.class);
     // The topic may have been deleted, so it has to be checked again.
     verify(topic).forget();
     assertThat(messages.withKey(Topics.DELIVERIES, endpoint.id())).isEmpty();
 
-    queue.enqueue(tenant.id(), eventId, List.of(endpoint.id()));
+    queue.enqueue(targets);
 
     assertThat(messages.withKey(Topics.DELIVERIES, endpoint.id())).hasSize(1);
     assertThat(api.get(tenant.key(), "/v1/deliveries").size("/items")).isEqualTo(1);

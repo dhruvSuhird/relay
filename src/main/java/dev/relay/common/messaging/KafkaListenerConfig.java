@@ -12,13 +12,19 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.kafka.KafkaException;
 import org.springframework.kafka.config.ContainerCustomizer;
+import org.springframework.kafka.config.ContainerPostProcessor;
+import org.springframework.kafka.listener.BatchInterceptor;
 import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
+import org.springframework.kafka.listener.ContainerProperties.AckMode;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.listener.RecordInterceptor;
 import org.springframework.util.backoff.ExponentialBackOff;
 
 @Configuration(proxyBeanMethods = false)
-class KafkaListenerConfig {
+public class KafkaListenerConfig {
+
+  /** For listeners that take several messages at once. */
+  public static final String COMMIT_PER_BATCH = "commitPerBatch";
 
   private static final Logger log = LoggerFactory.getLogger(KafkaListenerConfig.class);
 
@@ -77,6 +83,22 @@ class KafkaListenerConfig {
         MDC.clear();
       }
     };
+  }
+
+  /** The same for listeners that take several messages at once: before each batch. */
+  @Bean
+  BatchInterceptor<Object, Object> logContextPerBatch() {
+    return (batch, consumer) -> {
+      MDC.clear();
+      return batch;
+    };
+  }
+
+  /** The default setting, one commit per message, doesn't work with batches. */
+  @Bean(COMMIT_PER_BATCH)
+  ContainerPostProcessor<Object, Object, ConcurrentMessageListenerContainer<Object, Object>>
+      commitPerBatch() {
+    return container -> container.getContainerProperties().setAckMode(AckMode.BATCH);
   }
 
   /** Long enough to finish one slow delivery before the app stops. */

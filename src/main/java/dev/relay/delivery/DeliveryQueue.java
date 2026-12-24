@@ -14,6 +14,9 @@ import tools.jackson.databind.json.JsonMapper;
 @Service
 public class DeliveryQueue {
 
+  /** One event and the endpoints that should get it. */
+  public record Targets(UUID tenantId, UUID eventId, List<UUID> endpointIds) {}
+
   private final DeliveryRepository deliveries;
   private final KafkaTopic topic;
   private final KafkaTemplate<String, String> kafka;
@@ -34,13 +37,16 @@ public class DeliveryQueue {
   }
 
   /**
-   * Safe to call again with the same event: existing deliveries are kept, and only those that are
+   * Safe to call again with the same events: existing deliveries are kept, and only those that are
    * still waiting are sent to Kafka again, even if their endpoint is no longer in the list. Throws
    * if Kafka didn't confirm all of them.
+   *
+   * @param events also those without endpoints, because an earlier try may have saved deliveries
+   *     but not sent them
    */
-  public void enqueue(UUID tenantId, UUID eventId, List<UUID> endpointIds) {
-    deliveries.insertMissing(tenantId, eventId, endpointIds, clock.instant());
-    List<DeliveryMessage> pending = deliveries.findPending(eventId);
+  public void enqueue(List<Targets> events) {
+    deliveries.insertMissing(events, clock.instant());
+    List<DeliveryMessage> pending = deliveries.findPending(events);
     if (pending.isEmpty()) {
       return;
     }
