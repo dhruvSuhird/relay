@@ -44,6 +44,7 @@ import org.springframework.context.annotation.Import;
   Subscribers.class,
   Messages.class,
   Deliveries.class,
-  Metrics.class
+  Metrics.class,
+  RateLimits.class
 })
 public @interface ApiTest {}

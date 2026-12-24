@@ -15,6 +15,7 @@ import dev.relay.support.Api;
 import dev.relay.support.ApiTest;
 import dev.relay.support.Deliveries;
 import dev.relay.support.Metrics;
+import dev.relay.support.RateLimits;
 import dev.relay.support.Subscribers;
 import java.time.Duration;
 import java.util.List;
@@ -44,6 +45,7 @@ class DeliveryDispatcherApiTest {
   @Autowired JdbcTemplate jdbc;
   @Autowired DeliveryDispatcher dispatcher;
   @Autowired RateLimiter limiter;
+  @Autowired RateLimits limits;
 
   private Api.Tenant noisy;
   private Subscribers.Endpoint slow;
@@ -131,10 +133,9 @@ class DeliveryDispatcherApiTest {
   }
 
   private void emptyBucket(Api.Tenant tenant) {
-    int taken = 0;
-    while (limiter.allowDelivery(tenant.id())) {
-      assertThat(++taken).as("the limit applies").isLessThan(10_000);
-    }
+    assertThat(limiter.allowDelivery(tenant.id())).isTrue();
+    limits.blockDeliveries(tenant);
+    assertThat(limiter.allowDelivery(tenant.id())).isFalse();
   }
 
   private void awaitStatus(List<UUID> ids, String status) {

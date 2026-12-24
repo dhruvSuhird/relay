@@ -13,6 +13,7 @@ import dev.relay.support.Api;
 import dev.relay.support.ApiTest;
 import dev.relay.support.Deliveries;
 import dev.relay.support.Metrics;
+import dev.relay.support.RateLimits;
 import dev.relay.support.Subscribers;
 import java.time.Duration;
 import java.util.UUID;
@@ -38,6 +39,7 @@ class DeliveryMetricsApiTest {
   @Autowired RetryScheduler scheduler;
   @Autowired RetryBacklog backlog;
   @Autowired RateLimiter limiter;
+  @Autowired RateLimits limits;
   @Autowired DeliveryProperties properties;
   @Autowired JdbcTemplate jdbc;
 
@@ -129,9 +131,8 @@ class DeliveryMetricsApiTest {
     process(deliveries.add(tenant, endpoint));
     subscriber.stubFor(any(anyUrl()).willReturn(ok()));
     test.run();
-    while (limiter.allowDelivery(tenant.id())) {
-      // Empty the bucket.
-    }
+    limiter.allowDelivery(tenant.id());
+    limits.blockDeliveries(tenant);
     process(deliveries.add(tenant, endpoint));
 
     assertThat(postponed("breaker_test") - breakerTest).isEqualTo(1);
