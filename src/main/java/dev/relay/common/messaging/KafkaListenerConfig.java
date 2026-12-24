@@ -2,8 +2,11 @@ package dev.relay.common.messaging;
 
 import dev.relay.common.messaging.MessageReader.UnreadableMessageException;
 import java.time.Duration;
+import org.apache.kafka.clients.consumer.Consumer;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -11,6 +14,7 @@ import org.springframework.kafka.KafkaException;
 import org.springframework.kafka.config.ContainerCustomizer;
 import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.kafka.listener.RecordInterceptor;
 import org.springframework.util.backoff.ExponentialBackOff;
 
 @Configuration(proxyBeanMethods = false)
@@ -52,6 +56,27 @@ class KafkaListenerConfig {
     // The listener above explains the problem once; Spring would repeat it for every retry.
     handler.setLogLevel(KafkaException.Level.DEBUG);
     return handler;
+  }
+
+  /**
+   * Listeners attach IDs to the log lines of a message, and the error handler above still needs
+   * them after the listener has failed. So they are removed here, when both are done.
+   */
+  @Bean
+  RecordInterceptor<Object, Object> logContextPerMessage() {
+    return new RecordInterceptor<>() {
+      @Override
+      public ConsumerRecord<Object, Object> intercept(
+          ConsumerRecord<Object, Object> message, Consumer<Object, Object> consumer) {
+        return message;
+      }
+
+      @Override
+      public void afterRecord(
+          ConsumerRecord<Object, Object> message, Consumer<Object, Object> consumer) {
+        MDC.clear();
+      }
+    };
   }
 
   /** Long enough to finish one slow delivery before the app stops. */
