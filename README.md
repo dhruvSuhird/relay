@@ -13,7 +13,7 @@ You need JDK 21 and Docker with Compose.
 1. Create your local settings: `cp .env.example .env`, then fill in the four empty values. Use `openssl rand -hex 16` for the database password and `openssl rand -base64 32` for each key.
 2. Start Postgres, Kafka and Redis: `docker compose up -d --wait`. Relay also runs without Redis, but then without rate limits.
 3. Start the app: `./mvnw spring-boot:run`
-4. Check it: `curl localhost:8080/actuator/health`
+4. Check it: `curl localhost:8081/actuator/health`. Port 8081 only answers requests from the same machine.
 
 To run Relay itself in a container too, replace step 3 with these two commands. The first one builds the jar, which the image then contains.
 

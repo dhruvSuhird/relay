@@ -80,6 +80,8 @@ services:
       RELAY_JWT_KEY: ${RELAY_JWT_KEY:-}
       RELAY_ALLOW_HTTP_ENDPOINTS: ${RELAY_ALLOW_HTTP_ENDPOINTS:-false}
       RELAY_ALLOW_PRIVATE_ADDRESSES: ${RELAY_ALLOW_PRIVATE_ADDRESSES:-false}
+      # Lets Prometheus fetch metrics over the Compose network. Port 8081 isn't published.
+      RELAY_MANAGEMENT_ADDRESS: 0.0.0.0
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
@@ -93,12 +95,54 @@ services:
     # Long enough to finish what is being sent. Docker's default is 10 seconds.
     stop_grace_period: 30s
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health"]
       interval: 5s
       timeout: 3s
       retries: 10
       start_period: 60s
 
+  # Only start with --profile monitoring. Grafana: http://localhost:3000
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=500MB
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    # Finds a Relay that runs on the laptop itself.
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    mem_limit: 192m
+
+  grafana:
+    profiles: [monitoring]
+    image: grafana/grafana:13.4.1-slim
+    environment:
+      # Anyone on this machine can look and nobody can log in, so there is no password to leak.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/relay.json
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+    mem_limit: 256m
+
 volumes:
   postgres-data:
   kafka-data:
+  prometheus-data:

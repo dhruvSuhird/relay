@@ -84,4 +84,27 @@ for i in 0 1; do
   [ "$(header Relay-Signature)" = "v1=$expected" ] || fail "Request $i has a wrong signature"
 done
 
+echo "Checking the logs"
+# Every line that has the event's ID, which must be enough to see what happened to it.
+story=$(docker compose logs --no-log-prefix relay | jq -Rc --arg event "$event" \
+  'fromjson? | select(.eventId == $event) | {message, requestId, tenantId, endpointId, deliveryId}')
+jq -es '
+  (map(select(.message == "Event accepted" and .requestId and .tenantId)) | length == 1) and
+  (map(select(.message == "Attempt 1: The endpoint answered 503; now RETRY_SCHEDULED")) | length == 1) and
+  (map(select(.message == "Attempt 2: status 200; now SUCCEEDED")) | length == 1) and
+  (map(select((.message | startswith("Attempt")) and .tenantId and .endpointId and .deliveryId))
+    | length == 2)' <<< "$story" > /dev/null || fail "The logs don't tell the event's story: $story"
+
+echo "Checking the metrics"
+metrics=$(docker compose exec -T relay curl -fsS http://localhost:8081/actuator/prometheus)
+for line in 'relay_events_accepted_total{result="new"} 1.0' \
+  'relay_delivery_attempts_total{outcome="failed"} 1.0' \
+  'relay_delivery_attempts_total{outcome="succeeded"} 1.0'; do
+  grep -qxF "$line" <<< "$metrics" || fail "Missing in the metrics: $line"
+done
+for path in health prometheus; do
+  status=$(curl -s -o /dev/null -w '%{http_code}' "$relay/actuator/$path")
+  [ "$status" = 401 ] || fail "/actuator/$path answers $status on the public port"
+done
+
 echo "PASSED: the event arrived on the second attempt with a correct signature"
