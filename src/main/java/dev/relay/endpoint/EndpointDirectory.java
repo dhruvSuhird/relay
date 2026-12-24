@@ -1,9 +1,14 @@
 package dev.relay.endpoint;
 
+import static java.util.stream.Collectors.groupingBy;
+import static java.util.stream.Collectors.mapping;
+import static java.util.stream.Collectors.toList;
+
 import dev.relay.common.crypto.SecretCipher;
 import java.time.Clock;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -13,6 +18,9 @@ import org.springframework.transaction.annotation.Transactional;
 /** What other modules may ask about endpoints. Paused and deleted ones are never returned. */
 @Service
 public class EndpointDirectory {
+
+  /** What decides who gets an event. */
+  public record EventType(UUID tenantId, String type) {}
 
   private static final Set<EndpointStatus> RECEIVING =
       EnumSet.of(EndpointStatus.ACTIVE, EndpointStatus.FAILING);
@@ -27,9 +35,19 @@ public class EndpointDirectory {
     this.clock = clock;
   }
 
+  /** Those without any subscriber are missing from the result. */
   @Transactional(readOnly = true)
-  public List<UUID> findSubscribers(UUID tenantId, String eventType) {
-    return endpoints.findActiveSubscribers(tenantId, eventType);
+  public Map<EventType, List<UUID>> findSubscribers(Set<EventType> events) {
+    List<EventType> wanted = List.copyOf(events);
+    return endpoints
+        .findActiveSubscribers(
+            wanted.stream().map(EventType::tenantId).toArray(UUID[]::new),
+            wanted.stream().map(EventType::type).toArray(String[]::new))
+        .stream()
+        .collect(
+            groupingBy(
+                found -> new EventType(found.getTenantId(), found.getType()),
+                mapping(EndpointRepository.Subscriber::getEndpointId, toList())));
   }
 
   @Transactional(readOnly = true)

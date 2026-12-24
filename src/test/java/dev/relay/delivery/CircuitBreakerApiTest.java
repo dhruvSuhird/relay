@@ -10,12 +10,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import dev.relay.endpoint.EndpointDirectory;
+import dev.relay.endpoint.EndpointDirectory.EventType;
 import dev.relay.ratelimit.RateLimiter;
 import dev.relay.support.Api;
 import dev.relay.support.ApiTest;
 import dev.relay.support.Deliveries;
+import dev.relay.support.RateLimits;
 import dev.relay.support.Subscribers;
 import java.time.Duration;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,6 +39,7 @@ class CircuitBreakerApiTest {
   @Autowired DeliveryProperties properties;
   @Autowired EndpointDirectory endpoints;
   @Autowired RateLimiter limiter;
+  @Autowired RateLimits limits;
 
   private Api.Tenant tenant;
   private Subscribers.Endpoint endpoint;
@@ -101,13 +105,12 @@ class CircuitBreakerApiTest {
     subscriber.stubFor(any(anyUrl()).willReturn(ok()));
     UUID refused = deliveries.add(tenant, endpoint);
     waitUntilHalfOpen();
-    while (limiter.allowDelivery(tenant.id())) {
-      // Empty the bucket.
-    }
+    limiter.allowDelivery(tenant.id());
+    limits.blockDeliveries(tenant);
     process(refused);
     assertThat(deliveries.attempts(refused)).isZero();
     process(UUID.randomUUID());
-    Thread.sleep(100);
+    Thread.sleep(400);
 
     UUID next = deliveries.add(tenant, endpoint);
     process(next);
@@ -117,8 +120,8 @@ class CircuitBreakerApiTest {
 
   @Test
   void aFailingEndpointStillGetsEventsAndReplays() {
-    assertThat(endpoints.findSubscribers(tenant.id(), "order.created"))
-        .containsExactly(endpoint.id());
+    var event = new EventType(tenant.id(), "order.created");
+    assertThat(endpoints.findSubscribers(Set.of(event)).get(event)).containsExactly(endpoint.id());
     UUID dead = deliveries.add(tenant, endpoint);
     deliveries.kill(dead);
 

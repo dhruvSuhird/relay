@@ -13,8 +13,11 @@ COPY --from=unpack /unpack/layers/snapshot-dependencies/ ./
 COPY --from=unpack /unpack/layers/application/ ./
 # Numbers need no entry in /etc/passwd. The files stay owned by root, so the app can't change them.
 USER 10001:10001
-EXPOSE 8080
-# The heap's share of the container's memory. Classes and compiled code alone need another 300 MB, and
-# Docker kills a container that goes over its limit, so don't give it less than 640 MB.
-ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=40"
+# 8081 is only for health checks and metrics, so don't publish it.
+EXPOSE 8080 8081
+# The heap's share of the container's memory. Classes, compiled code and threads need up to 380 MB more
+# under load, and Docker kills a container that goes over its limit, so give it at least 768 MB.
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=34"
+# One JSON object per line, so that a log tool can search by event, tenant or endpoint.
+ENV LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash
 ENTRYPOINT ["java", "-jar", "relay.jar"]

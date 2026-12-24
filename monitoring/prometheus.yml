@@ -1,0 +1,10 @@
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: relay
+    metrics_path: /actuator/prometheus
+    static_configs:
+      # In a container, or started on the laptop with ./mvnw spring-boot:run. One of them is always
+      # shown as down.
+      - targets: ["relay:8081", "host.docker.internal:8081"]

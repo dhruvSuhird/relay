@@ -55,6 +55,7 @@ class RetrySchedulerApiTest {
   @Autowired RetryPublisher publisher;
   @Autowired DeliveryRepository repository;
   @Autowired DeliveryStore store;
+  @Autowired DeliveryMetrics metrics;
   @Autowired DeliveryProperties properties;
   @Autowired RetryPolicy retries;
   @Autowired KafkaTopic deliveriesTopic;
@@ -300,7 +301,8 @@ class RetrySchedulerApiTest {
             deliveriesTopic,
             deadLetterTopic,
             new RetryPublisher(repository, new BatchSender(halfBroken, json), clock),
-            store);
+            store,
+            metrics);
 
     halfBrokenScheduler.queueDueRetries();
     halfBrokenScheduler.sendDeadLetters();

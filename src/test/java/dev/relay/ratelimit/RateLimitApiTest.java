@@ -6,6 +6,7 @@ import static org.awaitility.Awaitility.await;
 import dev.relay.ratelimit.RateLimitProperties.Limit;
 import dev.relay.support.Api;
 import dev.relay.support.ApiTest;
+import dev.relay.support.Metrics;
 import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,6 +21,7 @@ class RateLimitApiTest {
   private static final int BURST = 100;
 
   @Autowired Api api;
+  @Autowired Metrics metrics;
   @Autowired LettuceConnectionFactory redisConnections;
   @Autowired GenericContainer<?> redis;
 
@@ -47,7 +49,11 @@ class RateLimitApiTest {
 
   @Test
   void aRefusedEventIsNotSaved() {
+    double before = metrics.count("relay.requests.refused");
+
     var refused = refusedEvent(tenant);
+
+    assertThat(metrics.count("relay.requests.refused") - before).isEqualTo(1);
 
     assertThat(refused.status()).isEqualTo(429);
     assertThat(refused.string("/detail")).contains("Too many requests");

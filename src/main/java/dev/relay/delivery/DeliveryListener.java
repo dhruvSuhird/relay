@@ -27,6 +27,9 @@ class DeliveryListener {
       concurrency = "${relay.kafka.deliveries-partitions}",
       properties = "max.poll.records=10")
   void onDelivery(@Payload(required = false) String message) {
-    dispatcher.dispatch(messages.read(message, DeliveryMessage.class));
+    DeliveryMessage delivery = messages.read(message, DeliveryMessage.class);
+    // Stays open for the error handler. KafkaListenerConfig clears it after each message.
+    delivery.logContext();
+    dispatcher.dispatch(delivery);
   }
 }

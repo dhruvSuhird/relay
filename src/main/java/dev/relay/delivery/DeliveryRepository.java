@@ -1,6 +1,7 @@
 package dev.relay.delivery;
 
 import dev.relay.common.persistence.UuidV7;
+import dev.relay.delivery.DeliveryQueue.Targets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -24,35 +26,57 @@ class DeliveryRepository {
     this.jdbc = jdbc;
   }
 
-  /** One statement, so either every endpoint gets its delivery or none does. */
-  void insertMissing(UUID tenantId, UUID eventId, List<UUID> endpointIds, Instant now) {
+  /**
+   * One statement, so either every delivery is saved or none is. The fixed order keeps two
+   * instances that handle the same events from waiting for each other.
+   */
+  void insertMissing(List<Targets> events, Instant now) {
+    List<DeliveryMessage> rows =
+        events.stream()
+            .flatMap(event ->
+                event.endpointIds().stream()
+                    .map(endpoint ->
+                        new DeliveryMessage(
+                            UuidV7.at(now), event.tenantId(), event.eventId(), endpoint)))
+            .toList();
     jdbc.sql(
             """
             INSERT INTO deliveries
               (id, tenant_id, event_id, endpoint_id, status, created_at, updated_at)
-            SELECT new.id, :tenantId, :eventId, new.endpoint_id, 'PENDING', :now, :now
-            FROM unnest(:ids, :endpointIds) AS new (id, endpoint_id)
+            SELECT id, tenant_id, event_id, endpoint_id, 'PENDING', :now, :now
+            FROM unnest(:ids, :tenantIds, :eventIds, :endpointIds)
+              AS new (id, tenant_id, event_id, endpoint_id)
+            ORDER BY event_id, endpoint_id
             ON CONFLICT (event_id, endpoint_id) DO NOTHING
             """)
-        .param("tenantId", tenantId)
-        .param("eventId", eventId)
-        .param("ids", endpointIds.stream().map(e -> UuidV7.at(now)).toArray(UUID[]::new))
-        .param("endpointIds", endpointIds.toArray(UUID[]::new))
+        .param("ids", uuids(rows, DeliveryMessage::deliveryId))
+        .param("tenantIds", uuids(rows, DeliveryMessage::tenantId))
+        .param("eventIds", uuids(rows, DeliveryMessage::eventId))
+        .param("endpointIds", uuids(rows, DeliveryMessage::endpointId))
         .param("now", utc(now))
         .update();
   }
 
-  List<DeliveryMessage> findPending(UUID eventId) {
+  /** In the order of the events. */
+  List<DeliveryMessage> findPending(List<Targets> events) {
     return jdbc.sql(
             """
-            SELECT id, tenant_id, endpoint_id FROM deliveries
-            WHERE event_id = :eventId AND status = 'PENDING'
+            SELECT id, tenant_id, event_id, endpoint_id FROM deliveries
+            WHERE event_id = ANY (:eventIds) AND status = 'PENDING'
+            ORDER BY event_id
             """)
-        .param("eventId", eventId)
+        .param("eventIds", uuids(events, Targets::eventId))
         .query((row, n) ->
             new DeliveryMessage(
-                uuid(row, "id"), uuid(row, "tenant_id"), eventId, uuid(row, "endpoint_id")))
+                uuid(row, "id"),
+                uuid(row, "tenant_id"),
+                uuid(row, "event_id"),
+                uuid(row, "endpoint_id")))
         .list();
+  }
+
+  private static <T> UUID[] uuids(List<T> rows, Function<T, UUID> id) {
+    return rows.stream().map(id).toArray(UUID[]::new);
   }
 
   /**
@@ -63,14 +87,15 @@ class DeliveryRepository {
       UUID eventId,
       UUID endpointId,
       Instant claimedAt,
-      int attemptsThisRound) {}
+      int attemptsThisRound,
+      boolean replayed) {}
 
   /** Locks the row, so two workers can't both see it as free. */
   Optional<Current> findAndLock(UUID id) {
     return jdbc.sql(
             """
             SELECT status, event_id, endpoint_id, claimed_at,
-              attempt_count - replayed_after AS attempts_this_round
+              attempt_count - replayed_after AS attempts_this_round, replayed_after > 0 AS replayed
             FROM deliveries
             WHERE id = :id FOR UPDATE
             """)
@@ -81,7 +106,8 @@ class DeliveryRepository {
                 uuid(row, "event_id"),
                 uuid(row, "endpoint_id"),
                 instant(row, "claimed_at"),
-                row.getInt("attempts_this_round")))
+                row.getInt("attempts_this_round"),
+                row.getBoolean("replayed")))
         .optional();
   }
 
@@ -110,13 +136,20 @@ class DeliveryRepository {
         .update();
   }
 
-  record LostClaim(UUID deliveryId, Instant claimedAt, int attemptsThisRound) {}
+  record LostClaim(
+      UUID deliveryId,
+      UUID tenantId,
+      UUID eventId,
+      UUID endpointId,
+      Instant claimedAt,
+      int attemptsThisRound) {}
 
   /** Locks the rows and skips those that another instance has locked, instead of waiting. */
   List<LostClaim> lockExpiredClaims(Instant claimedBefore, int limit) {
     return jdbc.sql(
             """
-            SELECT id, claimed_at, attempt_count - replayed_after AS attempts_this_round
+            SELECT id, tenant_id, event_id, endpoint_id, claimed_at,
+              attempt_count - replayed_after AS attempts_this_round
             FROM deliveries
             WHERE status = 'IN_FLIGHT' AND claimed_at < :claimedBefore
             ORDER BY claimed_at LIMIT :limit
@@ -126,7 +159,12 @@ class DeliveryRepository {
         .param("limit", limit)
         .query((row, n) ->
             new LostClaim(
-                uuid(row, "id"), instant(row, "claimed_at"), row.getInt("attempts_this_round")))
+                uuid(row, "id"),
+                uuid(row, "tenant_id"),
+                uuid(row, "event_id"),
+                uuid(row, "endpoint_id"),
+                instant(row, "claimed_at"),
+                row.getInt("attempts_this_round")))
         .list();
   }
 
@@ -174,6 +212,17 @@ class DeliveryRepository {
                 uuid(row, "event_id"),
                 uuid(row, "endpoint_id")))
         .list();
+  }
+
+  long countDueRetries(Instant now) {
+    return jdbc.sql(
+            """
+            SELECT count(*) FROM deliveries
+            WHERE status = 'RETRY_SCHEDULED' AND next_retry_at <= :now
+            """)
+        .param("now", utc(now))
+        .query(Long.class)
+        .single();
   }
 
   void markPending(List<UUID> ids, Instant now) {
@@ -238,7 +287,10 @@ class DeliveryRepository {
         == 1;
   }
 
-  void addAttempt(UUID deliveryId, SendResult result, Instant attemptedAt) {
+  /**
+   * @return the number of this attempt
+   */
+  int addAttempt(UUID deliveryId, SendResult result, Instant attemptedAt) {
     int number =
         jdbc.sql(
                 """
@@ -262,6 +314,7 @@ class DeliveryRepository {
         .param("error", result.error())
         .param("attemptedAt", utc(attemptedAt))
         .update();
+    return number;
   }
 
   record DeliveryView(

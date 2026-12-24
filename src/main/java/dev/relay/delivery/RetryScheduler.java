@@ -1,11 +1,15 @@
 package dev.relay.delivery;
 
+import dev.relay.common.logging.LogContext;
 import dev.relay.common.messaging.BatchResult;
 import dev.relay.common.messaging.BatchSender;
 import dev.relay.common.messaging.KafkaRelay;
 import dev.relay.common.messaging.KafkaTopic;
+import dev.relay.delivery.DeliveryMetrics.Outcome;
+import dev.relay.delivery.DeliveryRepository.LostClaim;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -29,17 +33,20 @@ class RetryScheduler {
   private final KafkaRelay deadLetters;
   private final RetryPublisher publisher;
   private final DeliveryStore deliveries;
+  private final DeliveryMetrics metrics;
   private volatile boolean recoveryFailing;
 
   RetryScheduler(
       KafkaTopic deliveriesTopic,
       KafkaTopic deadLetterTopic,
       RetryPublisher publisher,
-      DeliveryStore deliveries) {
+      DeliveryStore deliveries,
+      DeliveryMetrics metrics) {
     this.retries = new KafkaRelay("retries", deliveriesTopic);
     this.deadLetters = new KafkaRelay("dead letters", deadLetterTopic);
     this.publisher = publisher;
     this.deliveries = deliveries;
+    this.metrics = metrics;
   }
 
   void queueDueRetries() {
@@ -57,19 +64,21 @@ class RetryScheduler {
   }
 
   void sendDeadLetters() {
-    deadLetters.drain(publisher::sendDeadLetters);
+    deadLetters.drain(skippedEndpoints -> {
+      BatchResult<DeadLetter> batch = publisher.sendDeadLetters(skippedEndpoints);
+      metrics.dead(batch.confirmed().size());
+      return batch;
+    });
   }
 
   /** Kafka no longer has their messages, so nothing else would send these again. */
   void recoverLostDeliveries() {
     try {
-      int found;
+      List<LostClaim> found;
       do {
         found = deliveries.recoverLost(BatchSender.BATCH_SIZE);
-        if (found > 0) {
-          log.warn("Found {} deliveries whose worker stopped; they are sent again", found);
-        }
-      } while (found == BatchSender.BATCH_SIZE);
+        found.forEach(this::report);
+      } while (found.size() == BatchSender.BATCH_SIZE);
       recoveryFailing = false;
     } catch (RuntimeException e) {
       // Runs every second, so say it only once per outage.
@@ -77,6 +86,18 @@ class RetryScheduler {
         log.warn("Can't look for lost deliveries; trying again until this works", e);
       }
       recoveryFailing = true;
+    }
+  }
+
+  private void report(LostClaim lost) {
+    metrics.attempt(Outcome.LOST);
+    try (var ids =
+        LogContext.open()
+            .tenant(lost.tenantId())
+            .event(lost.eventId())
+            .endpoint(lost.endpointId())
+            .delivery(lost.deliveryId())) {
+      log.warn("An attempt was lost because its worker stopped");
     }
   }
 }

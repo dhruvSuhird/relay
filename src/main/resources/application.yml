@@ -16,7 +16,8 @@ spring:
     username: ${RELAY_DB_USER:relay}
     password: ${RELAY_DB_PASSWORD:}
     hikari:
-      maximum-pool-size: 10
+      # Per instance. Postgres must allow at least this many for each one (max_connections).
+      maximum-pool-size: 20
   data:
     redis:
       url: ${RELAY_REDIS_URL:redis://localhost:6380}
@@ -61,7 +62,7 @@ spring:
     scheduling:
       # One thread per job, so a slow one can't hold up the others.
       pool:
-        size: 4
+        size: 6
   jpa:
     open-in-view: false
     hibernate:
@@ -70,16 +71,28 @@ spring:
       hibernate.jdbc.time_zone: UTC
 
 management:
+  # Not on the public port, because metrics show how much traffic Relay has.
+  server:
+    port: 8081
+    address: ${RELAY_MANAGEMENT_ADDRESS:127.0.0.1}
   endpoints:
     web:
       exposure:
-        include: health
+        include: health, prometheus
+  metrics:
+    distribution:
+      # Counts requests up to each of these times, which is what percentiles are calculated from.
+      slo:
+        http.server.requests: 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 3s, 10s
   health:
     redis:
       # Relay works without Redis, only without limits, so it must not count as down.
       enabled: false
 
 logging:
+  pattern:
+    # The request and the event. Only for readable logs; the Docker image writes JSON with all IDs.
+    correlation: "[%X{requestId:--} %X{eventId:--}] "
   level:
     org.apache.kafka: warn
     # These repeat for every retry or message while Kafka is down. KafkaRelay reports it once.
@@ -98,6 +111,8 @@ relay:
   admin-key: ${RELAY_ADMIN_KEY:}
   encryption-key: ${RELAY_ENCRYPTION_KEY:}
   jwt-key: ${RELAY_JWT_KEY:}
+  # How often to count what is waiting, for the metrics.
+  backlog-interval: 5s
   outbox:
     enabled: true
     poll-interval: 500ms

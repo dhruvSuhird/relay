@@ -24,6 +24,8 @@ class SecurityApiTest {
     "/v1/endpoints",
     "/v1/events",
     "/actuator/env",
+    "/actuator/health",
+    "/actuator/prometheus",
     "/nowhere"
   })
   void rejectsRequestsWithoutAKey(String path) {
@@ -79,13 +81,5 @@ class SecurityApiTest {
 
     assertThat(api.post(tenant.key(), "/admin/token", null).status()).isEqualTo(401);
     assertThat(api.get(api.adminToken(), "/v1/endpoints").status()).isEqualTo(401);
-  }
-
-  @Test
-  void healthIsPublic() {
-    var response = api.get(null, "/actuator/health");
-
-    assertThat(response.status()).isEqualTo(200);
-    assertThat(response.string("/status")).isEqualTo("UP");
   }
 }

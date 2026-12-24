@@ -1,0 +1,35 @@
+# Used by run.sh together with docker-compose.yml: adds a subscriber and k6, and frees all ports, so
+# the tests can run next to your own containers.
+services:
+  postgres:
+    ports: !reset []
+  kafka:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  relay:
+    ports: !reset []
+    environment:
+      RELAY_ALLOW_HTTP_ENDPOINTS: "true"
+      RELAY_ALLOW_PRIVATE_ADDRESSES: "true"
+  prometheus:
+    ports: !reset []
+  grafana:
+    ports: !override
+      - "127.0.0.1:3001:3000"
+
+  subscriber:
+    image: nginx:1.30.9-alpine-slim
+    volumes:
+      - ./load-tests/subscriber.conf:/etc/nginx/nginx.conf:ro
+    mem_limit: 64m
+    stop_grace_period: 1s
+
+  k6:
+    profiles: [k6]
+    image: grafana/k6:2.4.0
+    environment:
+      RELAY_ADMIN_KEY: ${RELAY_ADMIN_KEY:-}
+    volumes:
+      - ./load-tests/events.js:/events.js:ro
+    mem_limit: 384m

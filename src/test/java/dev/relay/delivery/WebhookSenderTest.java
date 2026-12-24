@@ -209,7 +209,9 @@ class WebhookSenderTest {
   void refusesAnHttpsServerThatCannotProveWhoItIs() {
     subscriber.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(200)));
 
-    SendResult result = send("https://localhost:" + subscriber.getHttpsPort() + "/hooks");
+    // The first TLS connection of a run can take a while.
+    var patient = new WebhookSender(true, Duration.ofSeconds(5), Duration.ofSeconds(10));
+    SendResult result = send(patient, "https://localhost:" + subscriber.getHttpsPort() + "/hooks");
 
     assertThat(result.error()).contains("TLS");
     assertThat(result.statusCode()).isNull();
@@ -250,6 +252,10 @@ class WebhookSenderTest {
   }
 
   private SendResult send(String url) {
+    return send(sender, url);
+  }
+
+  private static SendResult send(WebhookSender sender, String url) {
     return sender.send(
         url, Map.of("Relay-Event-Id", "1", "Content-Type", "application/json"), BODY);
   }

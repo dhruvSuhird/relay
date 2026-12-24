@@ -7,6 +7,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.ok;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 import static org.awaitility.Awaitility.await;
 
@@ -27,15 +28,19 @@ import java.util.Map;
 import java.util.UUID;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.BatchListenerFailedException;
 import org.springframework.kafka.listener.MessageListenerContainer;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -47,6 +52,7 @@ class EventToEndpointApiTest {
   static WireMockExtension subscriber =
       WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
 
+  @Autowired FanoutListener listener;
   @Autowired Api api;
   @Autowired Subscribers subscribers;
   @Autowired JdbcTemplate jdbc;
@@ -65,6 +71,12 @@ class EventToEndpointApiTest {
   @AfterAll
   static void stopListeners(@Autowired KafkaListenerEndpointRegistry listeners) {
     listeners.getListenerContainers().forEach(MessageListenerContainer::stop);
+  }
+
+  /** After a failure, the listener leaves its log IDs to Kafka's error handler. */
+  @AfterEach
+  void removeLogIds() {
+    MDC.clear();
   }
 
   @BeforeEach
@@ -161,6 +173,51 @@ class EventToEndpointApiTest {
   }
 
   @Test
+  void eventsHandledTogetherOnlyReachTheirOwnSubscribers() {
+    var other = api.createTenant();
+    register(tenant, "/created", "order.created");
+    register(tenant, "/paid", "order.paid");
+    register(other, "/other-created", "order.created");
+    UUID created = save(tenant, "order.created");
+    UUID paid = save(tenant, "order.paid");
+    UUID nobody = save(tenant, "order.unknown");
+    UUID otherCreated = save(other, "order.created");
+
+    listener.onEvents(
+        List.of(
+            message(tenant, created, "order.created"),
+            message(tenant, paid, "order.paid"),
+            message(tenant, nobody, "order.unknown"),
+            message(other, otherCreated, "order.created")));
+
+    awaitRequests(3);
+    assertThat(receivedAt("/created")).containsExactly(created.toString());
+    assertThat(receivedAt("/paid")).containsExactly(paid.toString());
+    assertThat(receivedAt("/other-created")).containsExactly(otherCreated.toString());
+  }
+
+  /** Kafka then continues with the broken one, so the events before it must be done. */
+  @Test
+  void aBrokenEventIsNamedAndTheOnesBeforeItAreDelivered() {
+    register(tenant, "/hooks", "order.created");
+    UUID first = save(tenant, "order.created");
+    UUID last = save(tenant, "order.created");
+    var broken = message(tenant, UUID.randomUUID(), "order.created");
+
+    assertThatThrownBy(() ->
+            listener.onEvents(
+                List.of(
+                    message(tenant, first, "order.created"),
+                    broken,
+                    message(tenant, last, "order.created"))))
+        .isInstanceOfSatisfying(
+            BatchListenerFailedException.class, e -> assertThat(e.getRecord()).isSameAs(broken));
+
+    awaitRequests(1);
+    assertThat(receivedAt("/hooks")).containsExactly(first.toString());
+  }
+
+  @Test
   void anUnreadableDeliveryMessageDoesNotBlockTheNextOne() {
     var endpoint = register(tenant, "/hooks", "order.created");
     for (String message : Arrays.asList("not json", "{}", "null", null)) {
@@ -212,6 +269,31 @@ class EventToEndpointApiTest {
             "{\"type\": \"order.created\", \"payload\": " + payload + "}");
     publish(owner, UUID.fromString(event.string("/id")));
     return event;
+  }
+
+  private UUID save(Api.Tenant owner, String type) {
+    return UUID.fromString(
+        api.postEvent(
+                owner.key(),
+                UUID.randomUUID().toString(),
+                "{\"type\": \"" + type + "\", \"payload\": {}}")
+            .string("/id"));
+  }
+
+  private static ConsumerRecord<String, String> message(
+      Api.Tenant owner, UUID eventId, String type) {
+    String value =
+        """
+        {"eventId": "%s", "tenantId": "%s", "type": "%s", "createdAt": "2026-01-01T00:00:00Z"}
+        """
+            .formatted(eventId, owner.id(), type);
+    return new ConsumerRecord<>(Topics.EVENTS, 0, 0, owner.id().toString(), value);
+  }
+
+  private static List<String> receivedAt(String path) {
+    return subscriber.findAll(anyRequestedFor(urlEqualTo(path))).stream()
+        .map(request -> request.getHeader("Relay-Event-Id"))
+        .toList();
   }
 
   /** Stands in for the outbox relay, which has its own tests. */

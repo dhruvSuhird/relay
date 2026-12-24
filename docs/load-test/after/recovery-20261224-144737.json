@@ -1,0 +1,32 @@
+{
+  "scenario": "recovery",
+  "commit": "v0.6-10-g05e0519",
+  "machine": "Apple M2",
+  "docker": {
+    "cpus": 8,
+    "memory": 4179832832
+  },
+  "loadBefore": 2.79,
+  "result": {
+    "rate": 10,
+    "accepted": 7201,
+    "refused": 0,
+    "notSent": 0,
+    "answerMs": {
+      "p50": 11.122075,
+      "p95": 19.354795,
+      "max": 400.103219
+    },
+    "deliveries": {
+      "expected": 7201,
+      "missing": 0,
+      "duplicates": 0
+    },
+    "deliveryMs": {
+      "p50": 339269,
+      "p95": 1059300
+    },
+    "outageSeconds": 600,
+    "lastArrivalAfterSeconds": 802
+  }
+}

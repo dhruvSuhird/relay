@@ -2,12 +2,16 @@ package dev.relay.delivery;
 
 import com.fasterxml.jackson.annotation.JsonRawValue;
 import dev.relay.common.crypto.SecretDecryptionException;
+import dev.relay.delivery.DeliveryMetrics.Outcome;
+import dev.relay.delivery.DeliveryMetrics.Reason;
+import dev.relay.delivery.DeliveryStore.SavedAttempt;
 import dev.relay.endpoint.DeliveryTarget;
 import dev.relay.endpoint.EndpointDirectory;
 import dev.relay.ingest.EventContent;
 import dev.relay.ingest.EventReader;
 import dev.relay.ratelimit.RateLimiter;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
@@ -29,6 +33,7 @@ class DeliveryWorker {
   private final WebhookSender sender;
   private final RateLimiter limiter;
   private final EndpointBreakers breakers;
+  private final DeliveryMetrics metrics;
   private final JsonMapper json;
   private final Clock clock;
 
@@ -39,6 +44,7 @@ class DeliveryWorker {
       WebhookSender sender,
       RateLimiter limiter,
       EndpointBreakers breakers,
+      DeliveryMetrics metrics,
       JsonMapper json,
       Clock clock) {
     this.deliveries = deliveries;
@@ -47,6 +53,7 @@ class DeliveryWorker {
     this.sender = sender;
     this.limiter = limiter;
     this.breakers = breakers;
+    this.metrics = metrics;
     this.json = json;
     this.clock = clock;
   }
@@ -61,11 +68,15 @@ class DeliveryWorker {
       case SEND -> {}
       case WAIT -> {
         deliveries.postpone(message.deliveryId());
+        metrics.postponed(Reason.BREAKER_TEST);
         return Optional.empty();
       }
       case SKIP -> {
         // Uses up an attempt. Otherwise deliveries to an endpoint that is gone would never end.
-        deliveries.skip(message.deliveryId(), "Not sent, because the endpoint keeps failing");
+        String reason = "Not sent, because the endpoint keeps failing";
+        deliveries
+            .skip(message.deliveryId(), reason)
+            .ifPresent(attempt -> report(attempt, Outcome.SKIPPED, reason));
         return Optional.empty();
       }
     }
@@ -75,6 +86,7 @@ class DeliveryWorker {
         claim = deliveries.claim(message.deliveryId());
       } else {
         deliveries.postpone(message.deliveryId());
+        metrics.postponed(Reason.RATE);
       }
     } finally {
       if (claim.isEmpty()) {
@@ -92,12 +104,15 @@ class DeliveryWorker {
       DeliveryTarget target = endpoints.findTarget(endpointId).orElse(null);
       if (target == null) {
         deliveries.abandon(claim, "The endpoint was paused or deleted before sending");
+        log.info("Given up, because the endpoint was paused or deleted before sending");
         return;
       }
-      SendResult result = send(target, events.read(claim.eventId()));
+      EventContent event = events.read(claim.eventId());
+      SendResult result = send(target, event);
       boolean failing = breakers.record(endpointId, result.succeeded());
       sent = true;
-      deliveries.finish(claim, result);
+      metrics.responseTook(Duration.ofMillis(result.latencyMs()));
+      finish(claim, result, event.createdAt());
       if (failing) {
         endpoints.markFailing(endpointId);
       } else if (result.succeeded() && target.failing()) {
@@ -105,13 +120,36 @@ class DeliveryWorker {
       }
     } catch (SecretDecryptionException e) {
       log.error("Can't read the signing secret of endpoint {}", endpointId, e);
-      deliveries.finish(
-          claim, new SendResult(null, "Relay could not read the endpoint's signing secret", 0L));
+      finish(
+          claim,
+          new SendResult(null, "Relay could not read the endpoint's signing secret", 0L),
+          null);
     } finally {
       if (!sent) {
         breakers.cancel(endpointId);
       }
     }
+  }
+
+  /** Counts and logs only what was really saved. */
+  private void finish(Claim claim, SendResult result, Instant acceptedAt) {
+    SavedAttempt attempt = deliveries.finish(claim, result).orElse(null);
+    if (attempt == null) {
+      return;
+    }
+    if (!result.succeeded()) {
+      report(attempt, Outcome.FAILED, result.error());
+      return;
+    }
+    report(attempt, Outcome.SUCCEEDED, "status " + result.statusCode());
+    if (!claim.replayed()) {
+      metrics.deliveredAfter(Duration.between(acceptedAt, clock.instant()));
+    }
+  }
+
+  private void report(SavedAttempt attempt, Outcome outcome, String what) {
+    metrics.attempt(outcome);
+    log.info("Attempt {}: {}; now {}", attempt.number(), what, attempt.status());
   }
 
   private SendResult send(DeliveryTarget target, EventContent event) {

@@ -50,7 +50,8 @@ class DeliveryStore {
     }
     Instant now = clock.instant();
     deliveries.markClaimed(deliveryId, now);
-    return Optional.of(new Claim(deliveryId, current.eventId(), current.endpointId(), now));
+    return Optional.of(
+        new Claim(deliveryId, current.eventId(), current.endpointId(), now, current.replayed()));
   }
 
   /** Puts a delivery back for a moment, without using up an attempt. */
@@ -70,26 +71,31 @@ class DeliveryStore {
     return deliveries.findAndLock(deliveryId).filter(c -> c.status() == DeliveryStatus.PENDING);
   }
 
+  /** An attempt that was saved, and what became of the delivery. */
+  record SavedAttempt(int number, DeliveryStatus status) {}
+
+  /** Empty if the result came too late, so that nothing was saved. */
   @Transactional
-  public void finish(Claim claim, SendResult result) {
+  public Optional<SavedAttempt> finish(Claim claim, SendResult result) {
     Current current = lockIfStillClaimed(claim).orElse(null);
     if (current == null) {
-      return;
+      return Optional.empty();
     }
     if (result.succeeded()) {
-      deliveries.addAttempt(claim.deliveryId(), result, claim.claimedAt());
+      int number = deliveries.addAttempt(claim.deliveryId(), result, claim.claimedAt());
       deliveries.release(
           claim.deliveryId(), DeliveryStatus.SUCCEEDED, result, null, clock.instant());
-    } else {
-      fail(claim.deliveryId(), current.attemptsThisRound(), result, claim.claimedAt());
+      return Optional.of(new SavedAttempt(number, DeliveryStatus.SUCCEEDED));
     }
+    return Optional.of(
+        fail(claim.deliveryId(), current.attemptsThisRound(), result, claim.claimedAt()));
   }
 
   /** Uses up an attempt without sending anything. */
   @Transactional
-  public void skip(UUID deliveryId, String reason) {
-    lockIfPending(deliveryId)
-        .ifPresent(current ->
+  public Optional<SavedAttempt> skip(UUID deliveryId, String reason) {
+    return lockIfPending(deliveryId)
+        .map(current ->
             fail(
                 deliveryId,
                 current.attemptsThisRound(),
@@ -97,13 +103,15 @@ class DeliveryStore {
                 clock.instant()));
   }
 
-  private void fail(UUID deliveryId, int attemptsBefore, SendResult result, Instant attemptedAt) {
-    deliveries.addAttempt(deliveryId, result, attemptedAt);
+  private SavedAttempt fail(
+      UUID deliveryId, int attemptsBefore, SendResult result, Instant attemptedAt) {
+    int number = deliveries.addAttempt(deliveryId, result, attemptedAt);
     Instant now = clock.instant();
     Instant nextRetry = retries.pauseAfter(attemptsBefore + 1).map(now::plus).orElse(null);
     DeliveryStatus status =
         nextRetry == null ? DeliveryStatus.DEAD : DeliveryStatus.RETRY_SCHEDULED;
     deliveries.release(deliveryId, status, result, nextRetry, now);
+    return new SavedAttempt(number, status);
   }
 
   /** Gives up without an attempt. */
@@ -118,10 +126,10 @@ class DeliveryStore {
   /**
    * Records an unknown result for deliveries whose worker died, and makes them due again.
    *
-   * @return how many there were
+   * @return what was found
    */
   @Transactional
-  public int recoverLost(int limit) {
+  public List<LostClaim> recoverLost(int limit) {
     Instant now = clock.instant();
     List<LostClaim> claims =
         deliveries.lockExpiredClaims(now.minus(properties.claimTimeout()), limit);
@@ -135,7 +143,7 @@ class DeliveryStore {
         deliveries.release(claim.deliveryId(), DeliveryStatus.DEAD, unknown, null, now);
       }
     }
-    return claims.size();
+    return claims;
   }
 
   /** Empty if the claim has expired and {@link #recoverLost} has ended it. */

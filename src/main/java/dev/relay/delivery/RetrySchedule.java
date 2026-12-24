@@ -10,9 +10,11 @@ import org.springframework.scheduling.annotation.Scheduled;
 class RetrySchedule {
 
   private final RetryScheduler scheduler;
+  private final RetryBacklog backlog;
 
-  RetrySchedule(RetryScheduler scheduler) {
+  RetrySchedule(RetryScheduler scheduler, RetryBacklog backlog) {
     this.scheduler = scheduler;
+    this.backlog = backlog;
   }
 
   @Scheduled(fixedDelayString = "${relay.delivery.retry.poll-interval}")
@@ -28,5 +30,10 @@ class RetrySchedule {
   @Scheduled(fixedDelayString = "${relay.delivery.retry.poll-interval}")
   void sendDeadLetters() {
     scheduler.sendDeadLetters();
+  }
+
+  @Scheduled(fixedDelayString = "${relay.backlog-interval}")
+  void measureBacklog() {
+    backlog.measure();
   }
 }

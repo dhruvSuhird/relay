@@ -40,7 +40,7 @@ Everything is free and runs locally in Docker; nothing needs a paid account.
 | HTTP client | Spring WebClient with strict timeouts | Outbound calls done safely |
 | Security | Spring Security, hashed API keys, JWT for admins, HMAC-SHA256 signing, AES-GCM secret encryption | RBAC, secrets handling |
 | AI | Spring AI with Ollama locally; any LLM API works too | Practical AI in a backend |
-| Testing | JUnit 5, Mockito, Testcontainers, WireMock, k6 | The full testing pyramid |
+| Testing | JUnit 5, Mockito, Testcontainers, WireMock, k6 with nginx as the subscriber | The full testing pyramid |
 | Observability | Micrometer, Prometheus, Grafana, JSON logs with correlation IDs | Monitoring, debugging |
 | DevOps | Docker, Docker Compose, GitHub Actions | CI/CD |
 | Dashboard (optional) | Angular | Full-stack demo |
@@ -214,10 +214,10 @@ Published numbers come only from Milestone 7 measurements, and each must be repr
 | Metric | How |
 | --- | --- |
 | Intake throughput (events/s) and p95 latency of `POST /v1/events` | k6 ramp test |
-| End-to-end delivery time, p50 and p95 | Timestamps on event and attempt rows |
-| Delivery success rate with 20% of subscribers failing | WireMock fault injection |
+| End-to-end delivery time, p50 and p95 | Time of sending inside each event, time of arrival in the subscriber’s log |
+| Delivery success rate with 20% of subscribers failing | Endpoints that answer 503 or never answer |
 | Recovery after a subscriber is down for 10 minutes | Count delivered vs sent |
 | Duplicate deliveries under two worker instances | Should be 0; count by event ID |
-| One bottleneck, before vs after the fix | Same k6 script, both runs saved in `docs/` |
+| One bottleneck, before vs after the fix | Same k6 script, all runs saved in `docs/load-test/` |
 
-Write down the laptop specs with every number, so the claim is honest and repeatable.
+Write down the laptop specs with every number, so the claim is honest and repeatable. The results are in [the load test report](load-test.md).

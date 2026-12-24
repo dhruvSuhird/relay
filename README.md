@@ -4,7 +4,7 @@
 
 A multi-tenant webhook delivery platform in Java 21 and Spring Boot. Apps send Relay an event, and Relay delivers it to every subscriber.
 
-**Status:** Milestone 6 of 8. Relay accepts events, delivers them, signed, to every subscribed endpoint, and retries failed deliveries. Limits keep one tenant from slowing down the others. What comes next is in [the plan](docs/PLAN.md).
+**Status:** Milestone 7 of 8. Relay accepts events, delivers them, signed, to every subscribed endpoint, and retries failed deliveries. Limits keep one tenant from slowing down the others, and a dashboard shows how it is doing. What comes next is in [the plan](docs/PLAN.md).
 
 ## Run it
 
@@ -13,7 +13,7 @@ You need JDK 21 and Docker with Compose.
 1. Create your local settings: `cp .env.example .env`, then fill in the four empty values. Use `openssl rand -hex 16` for the database password and `openssl rand -base64 32` for each key.
 2. Start Postgres, Kafka and Redis: `docker compose up -d --wait`. Relay also runs without Redis, but then without rate limits.
 3. Start the app: `./mvnw spring-boot:run`
-4. Check it: `curl localhost:8080/actuator/health`
+4. Check it: `curl localhost:8081/actuator/health`. Port 8081 only answers requests from the same machine.
 
 To run Relay itself in a container too, replace step 3 with these two commands. The first one builds the jar, which the image then contains.
 
@@ -141,6 +141,26 @@ Each tenant can make 50 API requests per second, with bursts of up to 100. Beyon
 
 Relay sends each tenant up to 100 deliveries per second, and each running instance sends a tenant at most 10 at the same time. Deliveries above that wait and use up no attempt. The settings are under `relay.rate-limit` and `relay.delivery.concurrency`.
 
+## Watch it
+
+With Relay running, start Prometheus and Grafana:
+
+```sh
+docker compose --profile monitoring up -d --wait
+```
+
+The dashboard is at <http://localhost:3000>, without a login and only reachable from your machine. It shows the events coming in, the deliveries going out, what is waiting, and the app itself.
+
+![The dashboard during a load test](docs/dashboard.png)
+
+To find out what happened to one event, search the logs for its ID. They show when it was accepted, each attempt and its result. In the container, logs are JSON:
+
+```sh
+docker compose logs --no-log-prefix relay | grep $EVENT_ID
+```
+
+Every answer of the API also has a `Relay-Request-Id` header, which finds that request in the logs. Logs and metrics don't contain payloads, keys, secrets or endpoint URLs. Only if you turn on Spring's own debug logging do payloads and URLs appear in the logs, so don't use it in production.
+
 ## API
 
 | Method and path | Purpose | Key |
@@ -175,6 +195,19 @@ Every package needs at least 80% of its lines and branches covered. The report i
 `scripts/smoke-test.sh` starts the Docker image with everything it needs and sends one event through it, including a retry. It needs `jq`, `openssl` and a jar from `./mvnw package`, and it doesn't touch your own containers or data.
 
 CI does all of this for every pull request, and only a green one can be merged. The run's page shows the coverage of each module.
+
+## Load tests
+
+On a MacBook Air (M2, 8 GB) that also runs the load generator and the databases, Relay keeps up with about 1050 events per second. At 300 per second, half of the events arrive within 0.33 seconds and 95% within 0.52. A subscriber that was down for 10 minutes got every event afterwards, and none twice. [The report](docs/load-test.md) explains how this was measured, which bottleneck was fixed and what the numbers don't show.
+
+`load-tests/run.sh` repeats every number, in containers of its own; the report lists the exact commands. It needs `jq`, `openssl` and a jar from `./mvnw package`.
+
+```sh
+load-tests/run.sh intake     # the most events per second
+load-tests/run.sh delivery   # the time from sending to arrival
+load-tests/run.sh failing    # the same while 1 of 5 subscribers fails
+load-tests/run.sh recovery   # two instances, subscriber down for 10 minutes
+```
 
 ## Decisions
 

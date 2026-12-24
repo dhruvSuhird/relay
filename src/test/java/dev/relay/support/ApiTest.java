@@ -30,6 +30,8 @@ import org.springframework.context.annotation.Import;
       "relay.delivery.connect-timeout=500ms",
       "relay.delivery.total-timeout=1s",
       "relay.delivery.breaker.open-for=1s",
+      // Tests get a simpler registry by default, without the names that Prometheus sees.
+      "management.prometheus.metrics.export.enabled=true",
       // Give up quickly in the test that freezes Kafka.
       "spring.kafka.producer.properties.max.block.ms=2000",
       "spring.kafka.producer.properties.request.timeout.ms=2000",
@@ -41,6 +43,8 @@ import org.springframework.context.annotation.Import;
   Api.class,
   Subscribers.class,
   Messages.class,
-  Deliveries.class
+  Deliveries.class,
+  Metrics.class,
+  RateLimits.class
 })
 public @interface ApiTest {}

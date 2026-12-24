@@ -2,6 +2,8 @@ package dev.relay.ratelimit;
 
 import dev.relay.common.error.TooManyRequestsException;
 import dev.relay.common.security.TenantPrincipal;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.core.Authentication;
@@ -11,9 +13,11 @@ import org.springframework.web.servlet.HandlerInterceptor;
 class RequestLimitInterceptor implements HandlerInterceptor {
 
   private final RateLimiter limiter;
+  private final Counter refused;
 
-  RequestLimitInterceptor(RateLimiter limiter) {
+  RequestLimitInterceptor(RateLimiter limiter, MeterRegistry metrics) {
     this.limiter = limiter;
+    this.refused = metrics.counter("relay.requests.refused");
   }
 
   @Override
@@ -24,6 +28,7 @@ class RequestLimitInterceptor implements HandlerInterceptor {
       limiter
           .waitBeforeRequest(tenant.tenantId())
           .ifPresent(wait -> {
+            refused.increment();
             throw new TooManyRequestsException(wait);
           });
     }

@@ -9,14 +9,21 @@ import org.springframework.scheduling.annotation.Scheduled;
 class OutboxSchedule {
 
   private final OutboxRelay relay;
+  private final OutboxBacklog backlog;
 
-  OutboxSchedule(OutboxRelay relay) {
+  OutboxSchedule(OutboxRelay relay, OutboxBacklog backlog) {
     this.relay = relay;
+    this.backlog = backlog;
   }
 
   /** The delay counts from the end of the last run, so slow runs never overlap. */
   @Scheduled(fixedDelayString = "${relay.outbox.poll-interval}")
   void run() {
     relay.drain();
+  }
+
+  @Scheduled(fixedDelayString = "${relay.backlog-interval}")
+  void measureBacklog() {
+    backlog.measure();
   }
 }
