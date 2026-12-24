@@ -23,19 +23,15 @@ The demo starts Relay in containers of its own, shows what is in the picture abo
 ## How it works
 
 ```mermaid
-flowchart LR
-  app[Your app] -->|POST /v1/events| api[Intake]
-  api -->|event + outbox,<br>one transaction| db[(Postgres)]
-  db --> outbox[Outbox relay]
-  outbox -->|relay.events| fanout[Fan-out:<br>who wants it?]
-  fanout -->|relay.deliveries| worker[Delivery:<br>limit, sign, send]
-  worker -->|signed POST| subs[Subscribers]
-  worker -->|every attempt| db
-  db -->|due again| retry[Retries]
-  retry --> worker
-  worker -->|after 10 attempts| dead[Dead letters:<br>replay by API]
-  worker -.->|5 failures in a row| ai[AI diagnosis]
-  redis[(Redis)] -.->|rate limits| worker
+flowchart TB
+  app[Your app] -->|POST /v1/events| intake["<b>Intake</b><br>saves the event and a note to send it,<br>in one Postgres transaction"]
+  intake -->|Kafka: relay.events| fanout["<b>Fan-out</b><br>finds every endpoint that wants the event"]
+  fanout -->|Kafka: relay.deliveries| delivery["<b>Delivery</b><br>checks the limits in Redis, signs, sends<br>and saves each attempt"]
+  delivery -->|signed POST| subscriber[Subscriber]
+  delivery -->|failed| retry["<b>Retries</b><br>with growing pauses"]
+  retry --> delivery
+  delivery -->|10 attempts failed| dead["<b>Dead letters</b><br>kept for a replay"]
+  delivery -.->|5 failures in a row| ai["<b>AI diagnosis</b><br>in the background"]
 ```
 
 It is one Spring Boot app with a package per step, and `relay.events` and `relay.deliveries` are Kafka topics. You can run several instances side by side.
@@ -43,7 +39,7 @@ It is one Spring Boot app with a package per step, and `relay.events` and `relay
 | When this happens | Relay does this |
 | --- | --- |
 | Kafka is down | Still accepts events, because they are saved in Postgres first, and sends them once Kafka is back |
-| A subscriber is down | Tries again up to 10 times over 7.5 to 15 hours, then keeps the event for a replay |
+| A subscriber is down | Tries up to 10 times over 7.5 to 15 hours, then keeps the event for a replay |
 | An instance crashes while sending | Another one takes over after 30 seconds. The subscriber may get the event twice, but with the same ID. |
 | The same event is sent twice | Creates it only once, thanks to the `Idempotency-Key` |
 | One tenant sends far too much | Slows down that tenant, not the others |
