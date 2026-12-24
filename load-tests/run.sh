@@ -116,24 +116,31 @@ for rate in 50 200 200; do
 done
 sleep 10
 
-# Doubles the rate until Relay can't keep up, then searches between the last two.
+# try <name> <events per second>: one step of the search
+try() {
+  send "$1" "$2" 20
+  # Also makes sure that nothing is left over for the next step.
+  wait_for "$1" 1 300 || { echo "Events are missing" >&2; return 1; }
+  # If a backlog grows while events come in, the later ones take longer and longer to arrive.
+  report "$1" "$2" 1 | jq -c '. + {passed: (.refused == 0 and .notSent == 0
+    and .answerMs.p95 < 100 and .deliveryMs.p95 < 2000)}' > "$work/step"
+  jq -r '"  \(.rate)/s: \(if .passed then "ok" else "too much" end). 95% were answered in " +
+    "\(.answerMs.p95 | round) ms and arrived in \(.deliveryMs.p95 | round) ms. " +
+    "Errors: \(.refused), not sent: \(.notSent)"' "$work/step"
+  cat "$work/step" >> "$work/steps"
+}
+
+# Doubles the rate until Relay can't keep up, then searches between the last two. A rate has to fail
+# twice, because anything else that runs on a laptop can make it stall for a second.
 intake() {
-  local good=0 bad=0 rate=100 steps='[]' step
+  local good=0 bad=0 rate=200
   while [ "$bad" -eq 0 ] || [ $((bad - good)) -gt 25 ]; do
-    send "at$rate" "$rate" 20
-    # Also makes sure that nothing is left over for the next step.
-    wait_for "at$rate" 1 300 || { echo "Events are missing" >&2; return 1; }
-    # If a backlog grows while events come in, the later ones take longer and longer to arrive.
-    step=$(report "at$rate" "$rate" 1 | jq -c '. + {passed: (.refused == 0 and .notSent == 0
-      and .answerMs.p95 < 100 and .deliveryMs.p95 < 2000)}')
-    jq -r '"  \(.rate)/s: \(if .passed then "ok" else "too much" end). 95% were answered in " +
-      "\(.answerMs.p95 | round) ms and arrived in \(.deliveryMs.p95 | round) ms. " +
-      "Errors: \(.refused), not sent: \(.notSent)"' <<< "$step"
-    steps=$(jq -c --argjson step "$step" '. + [$step]' <<< "$steps")
-    if [ "$(jq .passed <<< "$step")" = true ]; then good=$rate; else bad=$rate; fi
+    try "at$rate" "$rate"
+    [ "$(jq .passed "$work/step")" = true ] || try "again$rate" "$rate"
+    if [ "$(jq .passed "$work/step")" = true ]; then good=$rate; else bad=$rate; fi
     if [ "$bad" -eq 0 ]; then rate=$((rate * 2)); else rate=$(((good + bad) / 2)); fi
   done
-  save "$(jq -c --argjson best "$good" '{eventsPerSecond: $best, steps: .}' <<< "$steps")"
+  save "$(jq -sc --argjson best "$good" '{eventsPerSecond: $best, steps: .}' "$work/steps")"
   echo "Relay kept up with $good events per second"
 }
 
