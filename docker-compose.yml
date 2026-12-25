@@ -81,6 +81,8 @@ services:
       RELAY_JWT_KEY: ${RELAY_JWT_KEY:-}
       RELAY_ALLOW_HTTP_ENDPOINTS: ${RELAY_ALLOW_HTTP_ENDPOINTS:-false}
       RELAY_ALLOW_PRIVATE_ADDRESSES: ${RELAY_ALLOW_PRIVATE_ADDRESSES:-false}
+      # Optional. Without it, there are no diagnoses.
+      RELAY_GEMINI_API_KEY: ${RELAY_GEMINI_API_KEY:-}
       # Lets Prometheus fetch metrics over the Compose network. Port 8081 isn't published.
       RELAY_MANAGEMENT_ADDRESS: 0.0.0.0
     ports:
@@ -134,6 +136,9 @@ services:
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/relay.json
+      # This image has no plugins and downloads a dozen of them after it starts. Without the one for
+      # Prometheus, the dashboard is empty, so get it first.
+      GF_PLUGINS_PREINSTALL_SYNC: prometheus@13.3.2
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
@@ -142,6 +147,12 @@ services:
     depends_on:
       - prometheus
     mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 60s
 
 volumes:
   postgres-data:

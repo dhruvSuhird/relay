@@ -15,7 +15,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** What other modules may ask about endpoints. Paused and deleted ones are never returned. */
+/** What other modules may ask about endpoints. */
 @Service
 public class EndpointDirectory {
 
@@ -53,6 +53,12 @@ public class EndpointDirectory {
   @Transactional(readOnly = true)
   public boolean isActive(UUID endpointId) {
     return endpoints.findByIdAndStatusInAndDeletedAtIsNull(endpointId, RECEIVING).isPresent();
+  }
+
+  /** Also true for a paused one, but not for a deleted one. */
+  @Transactional(readOnly = true)
+  public boolean belongsTo(UUID tenantId, UUID endpointId) {
+    return endpoints.findByIdAndTenantIdAndDeletedAtIsNull(endpointId, tenantId).isPresent();
   }
 
   @Transactional(readOnly = true)

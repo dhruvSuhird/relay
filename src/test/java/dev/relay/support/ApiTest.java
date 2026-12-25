@@ -30,6 +30,12 @@ import org.springframework.context.annotation.Import;
       "relay.delivery.connect-timeout=500ms",
       "relay.delivery.total-timeout=1s",
       "relay.delivery.breaker.open-for=1s",
+      // Google is a fake, see Gemini. Tests ask it when they choose to, not on a timer.
+      "relay.diagnosis.api-key=" + Gemini.KEY,
+      "relay.diagnosis.poll-interval=1h",
+      "relay.diagnosis.timeout=1s",
+      // All tests share one database, so they would use up the real limit.
+      "relay.diagnosis.limits.total-per-day=100000",
       // Tests get a simpler registry by default, without the names that Prometheus sees.
       "management.prometheus.metrics.export.enabled=true",
       // Give up quickly in the test that freezes Kafka.
@@ -45,6 +51,7 @@ import org.springframework.context.annotation.Import;
   Messages.class,
   Deliveries.class,
   Metrics.class,
-  RateLimits.class
+  RateLimits.class,
+  Gemini.class
 })
 public @interface ApiTest {}

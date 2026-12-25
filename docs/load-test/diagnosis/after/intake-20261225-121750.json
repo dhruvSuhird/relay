@@ -1,0 +1,351 @@
+{
+  "scenario": "intake",
+  "commit": "v0.7-11-gc46be2c",
+  "machine": "Apple M2",
+  "docker": {
+    "cpus": 8,
+    "memory": 4179832832
+  },
+  "loadBefore": 3.62,
+  "result": {
+    "eventsPerSecond": 800,
+    "steps": [
+      {
+        "rate": 200,
+        "accepted": 4000,
+        "refused": 0,
+        "notSent": 0,
+        "answerMs": {
+          "p50": 2.9360545,
+          "p95": 78.48482869999995,
+          "max": 509.202807
+        },
+        "deliveries": {
+          "expected": 4000,
+          "missing": 0,
+          "duplicates": 0
+        },
+        "deliveryMs": {
+          "p50": 346,
+          "p95": 731
+        },
+        "passed": true
+      },
+      {
+        "rate": 400,
+        "accepted": 8000,
+        "refused": 0,
+        "notSent": 0,
+        "answerMs": {
+          "p50": 3.741445,
+          "p95": 183.65870489999995,
+          "max": 803.912207
+        },
+        "deliveries": {
+          "expected": 8000,
+          "missing": 0,
+          "duplicates": 0
+        },
+        "deliveryMs": {
+          "p50": 410,
+          "p95": 977
+        },
+        "passed": false
+      },
+      {
+        "rate": 400,
+        "accepted": 8001,
+        "refused": 0,
+        "notSent": 0,
+        "answerMs": {
+          "p50": 3.013981,
+          "p95": 14.688194,
+          "max": 52.708812
+        },
+        "deliveries": {
+          "expected": 8001,
+          "missing": 0,
+          "duplicates": 0
+        },
+        "deliveryMs": {
+          "p50": 383,
+          "p95": 560
+        },
+        "passed": true
+      },
+      {
+        "rate": 800,
+        "accepted": 16001,
+        "refused": 0,
+        "notSent": 0,
+        "answerMs": {
+          "p50": 3.863404,
+          "p95": 21.062408,
+          "max": 537.768364
+        },
+        "deliveries": {
+          "expected": 16001,
+          "missing": 0,
+          "duplicates": 0
+        },
+        "deliveryMs": {
+          "p50": 459,
+          "p95": 738
+        },
+        "passed": true
+      },
+      {
+        "rate": 1600,
+        "accepted": 31936,
+        "refused": 0,
+        "notSent": 67,
+        "answerMs": {
+          "p50": 11.038103,
+          "p95": 70.3417145,
+          "max": 495.039794
+        },
+        "deliveries": {
+          "expected": 31936,
+          "missing": 0,
+          "duplicates": 0
+        },
+        "deliveryMs": {
+          "p50": 9947,
+          "p95": 14650
+        },
+        "passed": false
+      },
+      {
+        "rate": 1600,
+        "accepted": 32001,
+        "refused": 0,
+        "notSent": 0,
+        "answerMs": {
+          "p50": 8.833691,
+          "p95": 34.595593,
+          "max": 124.319599
+        },
+        "deliveries": {
+          "expected": 32001,
+          "missing": 0,
+          "duplicates": 0
+        },
+        "deliveryMs": {
+          "p50": 6644,
+          "p95": 15964
+        },
+        "passed": false
+      },
+      {
+        "rate": 1200,
+        "accepted": 24001,
+        "refused": 0,
+        "notSent": 0,
+        "answerMs": {
+          "p50": 6.522494,
+          "p95": 24.462612,
+          "max": 227.843449
+        },
+        "deliveries": {
+          "expected": 24001,
+          "missing": 0,
+          "duplicates": 0
+        },
+        "deliveryMs": {
+          "p50": 1264,
+          "p95": 5335
+        },
+        "passed": false
+      },
+      {
+        "rate": 1200,
+        "accepted": 24000,
+        "refused": 0,
+        "notSent": 0,
+        "answerMs": {
+          "p50": 8.7701645,
+          "p95": 34.05665349999996,
+          "max": 151.848759
+        },
+        "deliveries": {
+          "expected": 24000,
+          "missing": 0,
+          "duplicates": 0
+        },
+        "deliveryMs": {
+          "p50": 3608,
+          "p95": 11667
+        },
+        "passed": false
+      },
+      {
+        "rate": 1000,
+        "accepted": 20002,
+        "refused": 0,
+        "notSent": 0,
+        "answerMs": {
+          "p50": 7.2324470000000005,
+          "p95": 31.19604564999997,
+          "max": 222.583113
+        },
+        "deliveries": {
+          "expected": 20002,
+          "missing": 0,
+          "duplicates": 0
+        },
+        "deliveryMs": {
+          "p50": 600,
+          "p95": 7072
+        },
+        "passed": false
+      },
+      {
+        "rate": 1000,
+        "accepted": 19948,
+        "refused": 0,
+        "notSent": 51,
+        "answerMs": {
+          "p50": 10.4713815,
+          "p95": 160.0019616499997,
+          "max": 725.579082
+        },
+        "deliveries": {
+          "expected": 19948,
+          "missing": 0,
+          "duplicates": 0
+        },
+        "deliveryMs": {
+          "p50": 3213,
+          "p95": 11284
+        },
+        "passed": false
+      },
+      {
+        "rate": 900,
+        "accepted": 18001,
+        "refused": 0,
+        "notSent": 0,
+        "answerMs": {
+          "p50": 7.651779,
+          "p95": 30.78214,
+          "max": 205.291157
+        },
+        "deliveries": {
+          "expected": 18001,
+          "missing": 0,
+          "duplicates": 0
+        },
+        "deliveryMs": {
+          "p50": 602,
+          "p95": 4061
+        },
+        "passed": false
+      },
+      {
+        "rate": 900,
+        "accepted": 17999,
+        "refused": 0,
+        "notSent": 0,
+        "answerMs": {
+          "p50": 7.276924,
+          "p95": 28.099469099999997,
+          "max": 208.684773
+        },
+        "deliveries": {
+          "expected": 17999,
+          "missing": 0,
+          "duplicates": 0
+        },
+        "deliveryMs": {
+          "p50": 1019,
+          "p95": 4361
+        },
+        "passed": false
+      },
+      {
+        "rate": 850,
+        "accepted": 17001,
+        "refused": 0,
+        "notSent": 0,
+        "answerMs": {
+          "p50": 6.066882,
+          "p95": 29.712616,
+          "max": 301.316042
+        },
+        "deliveries": {
+          "expected": 17001,
+          "missing": 0,
+          "duplicates": 0
+        },
+        "deliveryMs": {
+          "p50": 561,
+          "p95": 5053
+        },
+        "passed": false
+      },
+      {
+        "rate": 850,
+        "accepted": 17000,
+        "refused": 0,
+        "notSent": 0,
+        "answerMs": {
+          "p50": 6.7119029999999995,
+          "p95": 28.762398349999998,
+          "max": 118.110089
+        },
+        "deliveries": {
+          "expected": 17000,
+          "missing": 0,
+          "duplicates": 0
+        },
+        "deliveryMs": {
+          "p50": 657,
+          "p95": 2518
+        },
+        "passed": false
+      },
+      {
+        "rate": 825,
+        "accepted": 16501,
+        "refused": 0,
+        "notSent": 0,
+        "answerMs": {
+          "p50": 7.711342,
+          "p95": 34.452705,
+          "max": 395.811522
+        },
+        "deliveries": {
+          "expected": 16501,
+          "missing": 0,
+          "duplicates": 0
+        },
+        "deliveryMs": {
+          "p50": 946,
+          "p95": 6338
+        },
+        "passed": false
+      },
+      {
+        "rate": 825,
+        "accepted": 16501,
+        "refused": 0,
+        "notSent": 0,
+        "answerMs": {
+          "p50": 10.194195,
+          "p95": 36.322452,
+          "max": 188.968376
+        },
+        "deliveries": {
+          "expected": 16501,
+          "missing": 0,
+          "duplicates": 0
+        },
+        "deliveryMs": {
+          "p50": 1969,
+          "p95": 6494
+        },
+        "passed": false
+      }
+    ]
+  }
+}

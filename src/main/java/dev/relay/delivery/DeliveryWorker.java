@@ -18,6 +18,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -34,6 +35,7 @@ class DeliveryWorker {
   private final RateLimiter limiter;
   private final EndpointBreakers breakers;
   private final DeliveryMetrics metrics;
+  private final ApplicationEventPublisher publisher;
   private final JsonMapper json;
   private final Clock clock;
 
@@ -45,6 +47,7 @@ class DeliveryWorker {
       RateLimiter limiter,
       EndpointBreakers breakers,
       DeliveryMetrics metrics,
+      ApplicationEventPublisher publisher,
       JsonMapper json,
       Clock clock) {
     this.deliveries = deliveries;
@@ -54,6 +57,7 @@ class DeliveryWorker {
     this.limiter = limiter;
     this.breakers = breakers;
     this.metrics = metrics;
+    this.publisher = publisher;
     this.json = json;
     this.clock = clock;
   }
@@ -93,10 +97,10 @@ class DeliveryWorker {
         breakers.cancel(message.endpointId());
       }
     }
-    return claim.map(c -> () -> process(c));
+    return claim.map(c -> () -> process(c, message.tenantId()));
   }
 
-  private void process(Claim claim) {
+  private void process(Claim claim, UUID tenantId) {
     UUID endpointId = claim.endpointId();
     boolean sent = false;
     try {
@@ -118,16 +122,28 @@ class DeliveryWorker {
       } else if (result.succeeded() && target.failing()) {
         endpoints.markRecovered(endpointId);
       }
+      if (!result.succeeded()) {
+        announce(new AttemptFailed(tenantId, endpointId));
+      }
     } catch (SecretDecryptionException e) {
       log.error("Can't read the signing secret of endpoint {}", endpointId, e);
       finish(
           claim,
-          new SendResult(null, "Relay could not read the endpoint's signing secret", 0L),
+          new SendResult(null, "Relay could not read the endpoint's signing secret", null),
           null);
     } finally {
       if (!sent) {
         breakers.cancel(endpointId);
       }
+    }
+  }
+
+  /** Listeners are extras, so a problem there must not look like a problem with the delivery. */
+  private void announce(AttemptFailed failure) {
+    try {
+      publisher.publishEvent(failure);
+    } catch (RuntimeException e) {
+      log.warn("Can't look into the failures of an endpoint", e);
     }
   }
 

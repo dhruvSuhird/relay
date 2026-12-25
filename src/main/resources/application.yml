@@ -62,7 +62,7 @@ spring:
     scheduling:
       # One thread per job, so a slow one can't hold up the others.
       pool:
-        size: 6
+        size: 7
   jpa:
     open-in-view: false
     hibernate:
@@ -156,6 +156,21 @@ relay:
     deliveries:
       per-second: 100
       burst: 100
+  # Explains why an endpoint keeps failing. Only numbers and Relay's own fixed failure kinds are sent
+  # to Google. Without a key, everything else works as usual.
+  diagnosis:
+    api-key: ${RELAY_GEMINI_API_KEY:}
+    model: ${RELAY_GEMINI_MODEL:gemini-3.5-flash-lite}
+    poll-interval: 5s
+    timeout: 30s
+    failures-in-a-row: 5
+    max-failures-sent: 20
+    max-tries: 3
+    first-pause: 1m
+    limits:
+      pause-per-endpoint: 1h
+      per-tenant-per-day: 10
+      total-per-day: 100
   endpoints:
     allow-http: ${RELAY_ALLOW_HTTP_ENDPOINTS:false}
     # After a rotation, deliveries carry a signature for the old secret too for this long.

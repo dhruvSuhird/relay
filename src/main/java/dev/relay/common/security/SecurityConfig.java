@@ -85,6 +85,7 @@ class SecurityConfig {
                     HttpMethod.GET,
                     "/v1/endpoints",
                     "/v1/endpoints/*",
+                    "/v1/endpoints/*/diagnosis",
                     "/v1/deliveries",
                     "/v1/deliveries/*/attempts")
                 .hasAnyRole(OWNER, VIEWER)

@@ -24,7 +24,7 @@ class PublicAddressResolver extends AddressResolverGroup<InetSocketAddress> {
   static class BlockedAddressException extends RuntimeException {
 
     BlockedAddressException() {
-      super("The endpoint is not a public address");
+      super(FailureKind.NOT_PUBLIC.text());
     }
   }
 
