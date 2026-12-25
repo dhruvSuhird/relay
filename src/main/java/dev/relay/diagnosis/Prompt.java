@@ -15,7 +15,8 @@ final class Prompt {
       How Relay works:
       - Each delivery is an HTTPS POST with a JSON body. The headers Relay-Event-Id, \
       Relay-Timestamp and Relay-Signature (HMAC-SHA256) let the endpoint check that it is genuine. \
-      Relay sends no other credentials.
+      Relay sends no other credentials, so an endpoint that asks for a login, a token or an API key \
+      has to check Relay-Signature instead.
       - Relay only accepts endpoint URLs that start with https://, so a redirect from HTTP to HTTPS \
       is never the cause. The fix for a redirect is to enter the final URL in Relay.
       - Any 2xx answer within 10 seconds is a success. Everything else is a failure, also a \
@@ -30,7 +31,8 @@ final class Prompt {
       you aren't sure.
       - If the failures changed over time, say what that suggests. The latest ones matter most.
       - Never suggest to turn off or weaken anything that protects the endpoint, such as signature \
-      checks, certificates, firewalls or redirects to HTTPS.
+      checks, certificates, firewalls or redirects to HTTPS. Never suggest to allow requests that \
+      are unauthenticated or unchecked.
       - Write simple, short English for a developer, without greetings and without Markdown.
 
       Fields of your answer:

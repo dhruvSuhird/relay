@@ -28,8 +28,9 @@
 | --- | --- | --- | --- |
 | 1 | 21 | none | Three answers only repeated the status. The prompt now asks what usually leads to it. |
 | 2 | 24 | 2 | For a redirect, two answers suggested turning off the redirect to HTTPS. The prompt now says that this is never the cause, and forbids such advice. |
-| 3 | 24 | none | |
+| 3 | 24 | none | But then the demo got an answer to a 401 that said to "allow unauthenticated POST requests". The prompt now says to check Relay's signature instead, and forbids such advice. |
+| 4 | 24 | none | |
 
-[The answers of round 3](../diagnoses/gemini-3.5-flash-lite.json) are from Dec 25, 2026, with `gemini-3.5-flash-lite`. Most took one to five seconds. In rounds 2 and 3, Google was briefly overloaded and answered 503 seven times; trying again helped each time.
+[The answers of round 4](../diagnoses/gemini-3.5-flash-lite.json) are from Dec 25, 2026, with `gemini-3.5-flash-lite`. The numbers in the table are from reading them. The script itself only counted 22 in round 4, because it looks for certain words and two correct answers used others. Most answers took one to five seconds. Google was sometimes overloaded and answered 503; trying again helped each time.
 
-This shows that the prompt works for these eight cases. It was improved with the same cases, so it says less about others.
+This shows that the prompt works for these eight cases. It was improved with the same cases, so it says less about others. And round 3 shows that bad advice can be rare enough to slip through 24 answers. That is why the API marks every answer as written by an AI.
