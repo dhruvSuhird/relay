@@ -1,0 +1,352 @@
+[
+  {
+    "name": "always 503",
+    "run": 1,
+    "millis": 2004,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "Your endpoint is continuously responding with HTTP 503 status codes within milliseconds.",
+      "likelyCause": "Your endpoint is consistently returning a 503 Service Unavailable status very quickly, which usually indicates that your application server is overloaded, down for maintenance, or misconfigured behind a reverse proxy.",
+      "nextSteps": [
+        "Check your server application logs around the timestamps of the failed deliveries to see why it rejected the requests.",
+        "Verify that your web server or reverse proxy is running and able to forward traffic to your backend application.",
+        "Ensure your endpoint is not accidentally returning 503 as a default error handler for unhandled exceptions."
+      ]
+    }
+  },
+  {
+    "name": "always 503",
+    "run": 2,
+    "millis": 1193,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "Your endpoint is rejecting all recent delivery attempts with HTTP 503 errors.",
+      "likelyCause": "Your endpoint is consistently returning a 503 Service Unavailable status very quickly, which usually means the web server is overloaded, down for maintenance, or misconfigured to reject incoming traffic immediately.",
+      "nextSteps": [
+        "Check your server logs to see why it is responding with 503.",
+        "Verify that your application and its dependencies are running and healthy.",
+        "Ensure your firewall or reverse proxy is not blocking requests from Relay."
+      ]
+    }
+  },
+  {
+    "name": "always 503",
+    "run": 3,
+    "millis": 1337,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "All recent webhook delivery attempts are failing because your endpoint consistently responds with HTTP status 503.",
+      "likelyCause": "Your endpoint is consistently returning a 503 Service Unavailable status within milliseconds, which usually indicates that the server is overloaded, down for maintenance, or misconfigured behind a reverse proxy or load balancer.",
+      "nextSteps": [
+        "Check your server and application logs around the time of the failed deliveries to see why a 503 status is being returned.",
+        "Verify that your web server or load balancer is running and properly routing incoming POST requests to your application.",
+        "Ensure your endpoint has enough system resources to handle the incoming webhook traffic."
+      ]
+    }
+  },
+  {
+    "name": "always 401",
+    "run": 1,
+    "millis": 25581,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "All recent webhook delivery attempts are failing because your endpoint is returning an HTTP 401 Unauthorized response.",
+      "likelyCause": "Your endpoint is consistently rejecting the deliveries with a 401 Unauthorized status, which usually means the signature verification is failing because the secret configured in your app does not match the one in Relay.",
+      "nextSteps": [
+        "Check that the signing secret in your endpoint code matches the secret configured in Relay.",
+        "Verify how your code computes the HMAC-SHA256 signature using the Relay-Signature, Relay-Timestamp, and Relay-Event-Id headers.",
+        "Ensure your endpoint is not requiring authentication credentials other than the Relay signature headers, as Relay sends no other credentials."
+      ]
+    }
+  },
+  {
+    "name": "always 401",
+    "run": 2,
+    "millis": 1492,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "All recent webhook delivery attempts failed instantly with HTTP status 401.",
+      "likelyCause": "Your endpoint is consistently rejecting the incoming requests with a 401 Unauthorized status, which usually means the signature verification fails because the signing secret in your app does not match the one configured in Relay.",
+      "nextSteps": [
+        "Check that the signing secret configured in Relay matches the secret your endpoint uses to verify the Relay-Signature header.",
+        "Ensure your endpoint does not require unexpected authentication headers, as Relay only provides signature and timestamp headers.",
+        "Verify that your signature verification code correctly computes the HMAC-SHA256 hash of the request body using the shared secret."
+      ]
+    }
+  },
+  {
+    "name": "always 401",
+    "run": 3,
+    "millis": 1623,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "Your endpoint is consistently responding with HTTP status 401 Unauthorized to every webhook delivery attempt.",
+      "likelyCause": "Your endpoint is rejecting every delivery with an unauthorized error, which typically happens when the webhook signature verification fails or when authentication credentials expected by the endpoint are missing.",
+      "nextSteps": [
+        "Check that the signing secret configured in Relay matches the secret your endpoint uses to compute the HMAC-SHA256 signature from the Relay-Signature header.",
+        "Ensure your endpoint does not require custom headers or session cookies that Relay does not provide."
+      ]
+    }
+  },
+  {
+    "name": "always 404",
+    "run": 1,
+    "millis": 4262,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "All recent webhook deliveries are failing with an HTTP 404 status code immediately after being received by your server.",
+      "likelyCause": "Your endpoint is returning an HTTP 404 Not Found error consistently, which usually means the URL configured in Relay does not match the route handler on your server.",
+      "nextSteps": [
+        "Check the endpoint URL in Relay and ensure it points to the correct path.",
+        "Verify that your web server is listening on the correct route and method for incoming POST requests."
+      ]
+    }
+  },
+  {
+    "name": "always 404",
+    "run": 2,
+    "millis": 3701,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "All recent webhook deliveries are failing because your endpoint consistently responds with HTTP 404.",
+      "likelyCause": "Your endpoint is returning an HTTP 404 Not Found error consistently, which usually means the URL configured in Relay does not match the route handler on your server.",
+      "nextSteps": [
+        "Check the endpoint URL configured in Relay and ensure it points to the correct path.",
+        "Verify that your web server is running and the route for receiving webhooks is correctly defined and active."
+      ]
+    }
+  },
+  {
+    "name": "always 404",
+    "run": 3,
+    "millis": 3540,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "All recent delivery attempts failed instantly with an HTTP 404 status code.",
+      "likelyCause": "Your endpoint is returning an HTTP 404 Not Found error consistently, which usually means the URL configured in Relay does not match the route handler on your server.",
+      "nextSteps": [
+        "Check the endpoint URL configured in Relay to ensure it points to the correct path.",
+        "Verify that your web server is listening on the expected route and method for incoming POST requests."
+      ]
+    }
+  },
+  {
+    "name": "redirect",
+    "run": 1,
+    "millis": 1030,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "All recent deliveries are failing because your endpoint is returning HTTP 301 redirects.",
+      "likelyCause": "Your endpoint is responding with a 301 Moved Permanently redirect, but Relay does not follow redirects and treats them as failures.",
+      "nextSteps": [
+        "Update the endpoint URL in Relay to use the final destination URL directly",
+        "Check your server configuration to ensure the webhook route does not trigger redirects"
+      ]
+    }
+  },
+  {
+    "name": "redirect",
+    "run": 2,
+    "millis": 5278,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "Every delivery attempt is failing because your endpoint responds with an HTTP 301 redirect.",
+      "likelyCause": "Your endpoint URL is redirecting all requests, but Relay does not follow redirects and treats them as failures.",
+      "nextSteps": [
+        "Update your endpoint URL in Relay to use the final destination URL directly instead of the redirecting address.",
+        "Ensure the updated URL starts with https://."
+      ]
+    }
+  },
+  {
+    "name": "redirect",
+    "run": 3,
+    "millis": 1190,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "All recent deliveries failed because your endpoint responded with an HTTP 301 redirect.",
+      "likelyCause": "Your endpoint URL is redirecting all requests, but Relay does not follow redirects and treats any non-2xx status as a failure.",
+      "nextSteps": [
+        "Update your endpoint URL in Relay to the final destination URL so it accepts requests directly without redirecting",
+        "Check your web server configuration to ensure the configured webhook URL matches the exact final URL including any trailing slashes"
+      ]
+    }
+  },
+  {
+    "name": "never answers",
+    "run": 1,
+    "millis": 1214,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "All recent webhook deliveries are failing because your endpoint takes longer than 10 seconds to answer.",
+      "likelyCause": "Your endpoint is taking longer than the 10-second timeout to process the webhook and respond with a 2xx status code.",
+      "nextSteps": [
+        "Acknowledge the webhook immediately by returning a 2xx response before starting heavy background processing.",
+        "Check your server logs and database queries to see what is causing the delay."
+      ]
+    }
+  },
+  {
+    "name": "never answers",
+    "run": 2,
+    "millis": 3595,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "All recent webhook deliveries failed because your endpoint did not respond within the 10-second timeout limit.",
+      "likelyCause": "Your endpoint takes longer than 10 seconds to respond, which causes Relay to abort the request and count it as a failure.",
+      "nextSteps": [
+        "Check your endpoint logs to see what operations take too long during a webhook delivery.",
+        "Acknowledge the webhook immediately by returning a 2xx response, and process the payload asynchronously in the background."
+      ]
+    }
+  },
+  {
+    "name": "never answers",
+    "run": 3,
+    "millis": 3177,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "Every recent delivery attempt timed out after slightly more than 10 seconds without a response.",
+      "likelyCause": "Your endpoint takes longer than 10 seconds to respond, which causes Relay to abort the request and mark it as failed.",
+      "nextSteps": [
+        "Check your server logs to see why processing the webhook payload takes so long",
+        "Return a 2xx success response immediately before running heavy background tasks",
+        "Ensure your database queries and external API calls inside the webhook handler are optimized"
+      ]
+    }
+  },
+  {
+    "name": "unknown host",
+    "run": 1,
+    "millis": 2460,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "All recent webhook deliveries failed instantly because Relay could not find your host name via DNS.",
+      "likelyCause": "Relay cannot resolve your endpoint host name because the domain is misspelled, expired, or your DNS records are missing.",
+      "nextSteps": [
+        "Check the endpoint URL in your Relay dashboard for typos.",
+        "Verify that your domain name is active and its DNS records are correctly set up.",
+        "Ensure your DNS provider is currently operational."
+      ]
+    }
+  },
+  {
+    "name": "unknown host",
+    "run": 2,
+    "millis": 4179,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "All recent webhook deliveries are failing instantly because the domain name cannot be resolved via DNS.",
+      "likelyCause": "Relay cannot resolve your endpoint host name because the domain is misspelled, expired, or your DNS records were recently changed or removed.",
+      "nextSteps": [
+        "Check the endpoint URL in your Relay settings for typos.",
+        "Verify that your DNS provider has the correct A or CNAME records for your domain.",
+        "Ensure your domain registration is active and has not expired."
+      ]
+    }
+  },
+  {
+    "name": "unknown host",
+    "run": 3,
+    "millis": 4564,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "All recent webhook deliveries failed instantly because the host name could not be found via DNS.",
+      "likelyCause": "Relay cannot resolve your endpoint host name because the domain is misspelled, expired, or its DNS records are missing or misconfigured.",
+      "nextSteps": [
+        "Check the endpoint URL in your Relay settings for typos",
+        "Verify that your domain name is active and has valid DNS records",
+        "Ensure your DNS provider is operational"
+      ]
+    }
+  },
+  {
+    "name": "broken TLS",
+    "run": 1,
+    "millis": 48868,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "All recent webhook deliveries are failing immediately due to TLS handshake errors before reaching your application code.",
+      "likelyCause": "Every delivery attempt is failing during the TLS handshake, which typically points to an invalid, expired, or untrusted SSL certificate on your server.",
+      "nextSteps": [
+        "Check if your endpoint's SSL certificate has expired or was issued by an untrusted authority.",
+        "Verify that your web server is sending the full certificate chain including intermediate certificates.",
+        "Test your endpoint using an online SSL checker to ensure the TLS configuration is valid."
+      ]
+    }
+  },
+  {
+    "name": "broken TLS",
+    "run": 2,
+    "millis": 4873,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "Every recent delivery attempt failed instantly during the TLS handshake stage before your application code could even process the request.",
+      "likelyCause": "Your endpoint is currently failing all incoming requests during the TLS handshake, consistently suggesting an issue with your SSL certificate or TLS configuration.",
+      "nextSteps": [
+        "Check your server SSL certificate validity and expiration date",
+        "Ensure your server supports modern TLS versions and the correct cipher suites",
+        "Verify that your domain name matches the certificate Subject Alternative Name"
+      ]
+    }
+  },
+  {
+    "name": "broken TLS",
+    "run": 3,
+    "millis": 4353,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "All recent webhook deliveries are failing because the TLS handshake could not be completed.",
+      "likelyCause": "Every delivery attempt fails immediately during the TLS handshake, which typically points to an expired, self-signed, or untrusted SSL certificate on your server.",
+      "nextSteps": [
+        "Check your server SSL certificate validity and expiration date",
+        "Verify that your server sends the complete certificate chain including intermediate certificates",
+        "Test your endpoint URL using an external SSL checker to ensure it is publicly trusted"
+      ]
+    }
+  },
+  {
+    "name": "timeouts, then 503",
+    "run": 1,
+    "millis": 1298,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "Your endpoint first experienced timeouts and is now consistently returning HTTP 503 Service Unavailable errors.",
+      "likelyCause": "Your endpoint initially timed out after taking longer than 10 seconds to respond, and now it is actively returning 503 Service Unavailable errors, which suggests your service or its load balancer is down or overloaded.",
+      "nextSteps": [
+        "Check your server logs and application status to see why it is returning 503 errors.",
+        "Verify that your application is running and healthy behind your web server or load balancer.",
+        "Investigate why the earlier requests timed out, as the service may be crashing under load."
+      ]
+    }
+  },
+  {
+    "name": "timeouts, then 503",
+    "run": 2,
+    "millis": 2131,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "Your endpoint stopped timing out after 10 seconds and now immediately rejects all webhook deliveries with HTTP 503 errors.",
+      "likelyCause": "Your endpoint initially timed out while processing requests, and now it consistently returns a 503 Service Unavailable status, likely because it is overloaded, down, or misconfigured to reject incoming traffic.",
+      "nextSteps": [
+        "Check your server logs to see why your application is returning a 503 Service Unavailable error.",
+        "Verify that your web server and application process are running and healthy.",
+        "Ensure your endpoint can handle the incoming webhook volume without hitting resource limits."
+      ]
+    }
+  },
+  {
+    "name": "timeouts, then 503",
+    "run": 3,
+    "millis": 28220,
+    "namesTheCause": true,
+    "answer": {
+      "summary": "Your endpoint switched from timing out after 10 seconds to immediately returning HTTP 503 errors.",
+      "likelyCause": "The endpoint stopped timing out and is now immediately rejecting requests with a 503 Service Unavailable error, likely because it is overloaded, down for maintenance, or its process crashed.",
+      "nextSteps": [
+        "Check your server and application logs to see why the endpoint is returning 503 errors.",
+        "Verify that your application is running, healthy, and able to connect to its database or dependencies."
+      ]
+    }
+  }
+]

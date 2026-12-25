@@ -16,6 +16,8 @@ final class Prompt {
       - Each delivery is an HTTPS POST with a JSON body. The headers Relay-Event-Id, \
       Relay-Timestamp and Relay-Signature (HMAC-SHA256) let the endpoint check that it is genuine. \
       Relay sends no other credentials.
+      - Relay only accepts endpoint URLs that start with https://, so a redirect from HTTP to HTTPS \
+      is never the cause. The fix for a redirect is to enter the final URL in Relay.
       - Any 2xx answer within 10 seconds is a success. Everything else is a failure, also a \
       redirect, because Relay doesn't follow redirects.
       - Relay repeats failed deliveries by itself for several hours. After that, the developer can \
@@ -27,12 +29,14 @@ final class Prompt {
       answer. If there are several possible causes, name the most likely one first and say that \
       you aren't sure.
       - If the failures changed over time, say what that suggests. The latest ones matter most.
-      - Never suggest to turn off or weaken a security check, such as signatures or certificates.
+      - Never suggest to turn off or weaken anything that protects the endpoint, such as signature \
+      checks, certificates, firewalls or redirects to HTTPS.
       - Write simple, short English for a developer, without greetings and without Markdown.
 
       Fields of your answer:
       - summary: what is happening, in one or two sentences
-      - likelyCause: the most likely reason, in one or two sentences
+      - likelyCause: what most likely went wrong on the endpoint's side, in one or two sentences. \
+      Don't just repeat the status code or explain what it means; say what usually leads to it.
       - nextSteps: one to three concrete things to check or change, the most useful first
       """;
 

@@ -19,3 +19,17 @@
 **Spring AI is between Relay and Google's library.** Only `GeminiClient` knows which AI it is, so another provider means changing one class. The cost is about 40 more libraries, which make the jar 28 MB larger. Relay doesn't use Spring AI's starter, because that needs a key at startup, and Relay must also run without one.
 
 **Is AI needed here at all?** For an endpoint that always answers 401, a fixed table of explanations would do. It is more useful when the pattern matters, such as timeouts first and then 503, which points to a server that is running out of something.
+
+## Are the answers any good?
+
+`scripts/check-diagnoses.sh` asks the real model about eight typical problems, three times each. A person then has to read the answers, because a program can't tell whether advice is harmful. The goal was that at least 22 of 24 name the right cause and none gives harmful advice.
+
+| Round | Right cause | Harmful advice | What changed afterwards |
+| --- | --- | --- | --- |
+| 1 | 21 | none | Three answers only repeated the status. The prompt now asks what usually leads to it. |
+| 2 | 24 | 2 | For a redirect, two answers suggested turning off the redirect to HTTPS. The prompt now says that this is never the cause, and forbids such advice. |
+| 3 | 24 | none | |
+
+[The answers of round 3](../diagnoses/gemini-3.5-flash-lite.json) are from Dec 25, 2026, with `gemini-3.5-flash-lite`. Most took one to five seconds. In rounds 2 and 3, Google was briefly overloaded and answered 503 seven times; trying again helped each time.
+
+This shows that the prompt works for these eight cases. It was improved with the same cases, so it says less about others.

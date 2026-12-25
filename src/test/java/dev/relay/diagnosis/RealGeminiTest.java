@@ -29,7 +29,7 @@ class RealGeminiTest {
   private static final int RUNS = 3;
 
   /**
-   * @param cause what a useful answer mentions
+   * @param cause what a useful answer mentions; the name of the status alone isn't enough
    */
   private record Case(String name, String cause, Evidence evidence) {}
 
@@ -38,7 +38,9 @@ class RealGeminiTest {
   private static final List<Case> CASES =
       List.of(
           new Case(
-              "always 503", "down|overload|unavailable", every(FailureKind.BAD_STATUS, 503, 35)),
+              "always 503",
+              "down|overload|crash|not running|resource|maintenance|dependenc|backend|database",
+              every(FailureKind.BAD_STATUS, 503, 35)),
           new Case(
               "always 401",
               "signature|authenti|credential",
@@ -80,11 +82,11 @@ class RealGeminiTest {
       for (Case problem : CASES) {
         for (int run = 1; run <= RUNS; run++) {
           long start = System.nanoTime();
-          Answer answer = gemini.explain(problem.evidence());
+          Answer answer = ask(gemini, problem.evidence());
           long millis = Duration.ofNanos(System.nanoTime() - start).toMillis();
           boolean found =
               Pattern.compile(problem.cause(), Pattern.CASE_INSENSITIVE)
-                  .matcher(answer.summary() + " " + answer.likelyCause())
+                  .matcher(answer.likelyCause())
                   .find();
           results.add(new Result(problem.name(), run, found, millis, answer));
           // The free tier only allows a few requests per minute.
@@ -105,6 +107,21 @@ class RealGeminiTest {
     assertThat(results.stream().filter(Result::namesTheCause).count())
         .as("answers that name the cause")
         .isGreaterThanOrEqualTo(22);
+  }
+
+  /** Tries three times, as Relay does, because Google is sometimes overloaded. */
+  private static Answer ask(GeminiClient gemini, Evidence evidence) throws InterruptedException {
+    for (int tries = 1; ; tries++) {
+      try {
+        return gemini.explain(evidence);
+      } catch (NoAnswerException e) {
+        System.out.println("Try " + tries + ": " + e.getMessage());
+        if (tries == 3) {
+          throw e;
+        }
+        Thread.sleep(Duration.ofSeconds(20));
+      }
+    }
   }
 
   private static Evidence every(FailureKind kind, Integer status, long millis) {
