@@ -20,6 +20,19 @@
 
 **Is AI needed here at all?** For an endpoint that always answers 401, a fixed table of explanations would do. It is more useful when the pattern matters, such as timeouts first and then 503, which points to a server that is running out of something.
 
+## What it costs in speed
+
+Relay now manages about 10% fewer events per second. The goal was to lose at most 10%, and the measured loss is 10.3%, so it was narrowly missed. The project's owner accepted that.
+
+| | Three runs of `intake`, in events per second | Middle |
+| --- | --- | --- |
+| Before (`v0.7`) | 800, 975, 1100 | 975 |
+| With diagnoses | 800, 875, 950 | 875 |
+
+Two more runs with diagnoses reached 775 and 800. They were repeated because the disk was slow right after them. If they counted, the middle would be 800.
+
+The size of the loss is uncertain, because the runs of one version differ by more than the two versions do. The likely reason is the extra index, which every attempt now updates, but that wasn't tested on its own. [The raw results](../load-test/diagnosis) are from Dec 25, 2026.
+
 ## Are the answers any good?
 
 `scripts/check-diagnoses.sh` asks the real model about eight typical problems, three times each. A person then has to read the answers, because a program can't tell whether advice is harmful. The goal was that at least 22 of 24 name the right cause and none gives harmful advice.

@@ -1,5 +1,7 @@
 # Load test report
 
+**This report is about `v0.7`.** The AI diagnosis in `v0.8` made Relay about 10% slower: in a new comparison, `intake` fell from 975 (800–1100) to 875 (800–950) events per second. [The decision note](decisions/0011-diagnosis.md#what-it-costs-in-speed) has the details.
+
 Measured on 24 December 2026, on one laptop. All numbers can be measured again with `load-tests/run.sh`; how is explained below.
 
 ## Results

@@ -259,7 +259,7 @@ CI does all of this for every pull request, and only a green one can be merged. 
 
 ## Load tests
 
-On a MacBook Air (M2, 8 GB) that also runs the load generator and the databases, Relay keeps up with about 1050 events per second. At 300 per second, half of the events arrive within 0.33 seconds and 95% within 0.52. A subscriber that was down for 10 minutes got every event afterwards, and none twice. [The report](docs/load-test.md) explains how this was measured, which bottleneck was fixed and what the numbers don't show.
+On a MacBook Air (M2, 8 GB) that also runs the load generator and the databases, Relay keeps up with about 875 events per second. In `v0.7`, at 300 per second, half of the events arrived within 0.33 seconds and 95% within 0.52. A subscriber that was down for 10 minutes got every event afterwards, and none twice. [The report](docs/load-test.md) explains how this was measured, which bottleneck was fixed and what the numbers don't show.
 
 `load-tests/run.sh` repeats every number, in containers of its own; the report lists the exact commands. It needs `jq`, `openssl` and a jar from `./mvnw package`.
 
