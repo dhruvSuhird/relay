@@ -8,9 +8,17 @@ import dev.relay.support.Api;
 import dev.relay.support.ApiTest;
 import dev.relay.support.Metrics;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.testcontainers.containers.GenericContainer;
@@ -83,6 +91,41 @@ class RateLimitApiTest {
     assertThat(second.allowDelivery(id)).isFalse();
   }
 
+  /** Many requests at once must not look like an outage of Redis, which would allow everything. */
+  @ParameterizedTest
+  @ValueSource(ints = {1, 2})
+  void theLimitHoldsWhenOneTenantSendsManyRequestsAtOnce(int instances) throws Exception {
+    var limits = new RateLimitProperties(new Limit(1, BURST), new Limit(1, BURST));
+    var limiters =
+        Stream.generate(() -> new RateLimiter(new TokenBuckets(redisConnections), limits))
+            .limit(instances)
+            .toList();
+    // Connects first. While one thread does that, the others are allowed without a limit.
+    limiters.forEach(limiter -> limiter.allowDelivery(UUID.randomUUID()));
+    UUID id = UUID.randomUUID();
+    var allowed = new AtomicInteger();
+    var start = new CountDownLatch(1);
+
+    try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+      for (int i = 0; i < 200; i++) {
+        var limiter = limiters.get(i % instances);
+        threads.submit(() -> {
+          start.await();
+          for (int j = 0; j < 10; j++) {
+            if (limiter.allowDelivery(id)) {
+              allowed.incrementAndGet();
+            }
+          }
+          return null;
+        });
+      }
+      start.countDown();
+    }
+
+    // A few more than the burst, because the bucket gets a new token every second.
+    assertThat(allowed.get()).isBetween(BURST, BURST + 10);
+  }
+
   @Test
   void requestsAndDeliveriesAreCountedSeparately() {
     var limits = new RateLimitProperties(new Limit(1, 1), new Limit(1, 1));
@@ -113,6 +156,28 @@ class RateLimitApiTest {
     await()
         .atMost(Duration.ofSeconds(10))
         .untilAsserted(() -> assertThat(requestsUntilRefused(tenant)).isLessThan(10 * BURST));
+  }
+
+  /** Requests for one bucket wait for each other, but in an outage that must not add up. */
+  @Test
+  void manyRequestsAtOnceDoNotWaitLongWhileRedisIsFrozen() throws Exception {
+    var limits = new RateLimitProperties(new Limit(1, 1), new Limit(1, 1));
+    var limiter = new RateLimiter(new TokenBuckets(redisConnections), limits);
+    UUID id = UUID.randomUUID();
+    limiter.allowDelivery(id);
+    var docker = redis.getDockerClient();
+    docker.pauseContainerCmd(redis.getContainerId()).exec();
+    try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+      long start = System.nanoTime();
+      Callable<Boolean> request = () -> limiter.allowDelivery(id);
+      var answers = threads.invokeAll(Collections.nCopies(200, request));
+      for (var answer : answers) {
+        assertThat(answer.get()).isTrue();
+      }
+      assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(1));
+    } finally {
+      docker.unpauseContainerCmd(redis.getContainerId()).exec();
+    }
   }
 
   private int requestsUntilRefused(Api.Tenant caller) {

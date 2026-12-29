@@ -2,14 +2,17 @@ package dev.relay.ratelimit;
 
 import io.github.bucket4j.BucketConfiguration;
 import io.github.bucket4j.ConsumptionProbe;
+import io.github.bucket4j.distributed.BucketProxy;
 import io.github.bucket4j.distributed.ExpirationAfterWriteStrategy;
 import io.github.bucket4j.distributed.proxy.ProxyManager;
+import io.github.bucket4j.distributed.proxy.optimization.Optimizations;
 import io.github.bucket4j.redis.lettuce.Bucket4jLettuce;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.codec.ByteArrayCodec;
 import io.lettuce.core.codec.RedisCodec;
 import io.lettuce.core.codec.StringCodec;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -17,6 +20,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.util.ConcurrentReferenceHashMap;
 
 /**
  * Token buckets in Redis, so that all instances count together.
@@ -35,6 +39,9 @@ class TokenBuckets {
   private final AtomicLong resumeAt = new AtomicLong(System.nanoTime());
   private volatile ProxyManager<String> buckets;
 
+  /** Only a cache: memory can be freed at any time, and then the bucket is opened again. */
+  private final Map<String, BucketProxy> shared = new ConcurrentReferenceHashMap<>();
+
   TokenBuckets(LettuceConnectionFactory connections) {
     this.connections = connections;
   }
@@ -50,7 +57,7 @@ class TokenBuckets {
         return Optional.empty();
       }
       ConsumptionProbe result =
-          buckets.getProxy(bucket, () -> limit).tryConsumeAndReturnRemaining(1);
+          shared.computeIfAbsent(bucket, key -> open(key, limit)).tryConsumeAndReturnRemaining(1);
       if (failing.compareAndSet(true, false)) {
         log.info("Redis works again, so rate limits apply again");
       }
@@ -62,6 +69,15 @@ class TokenBuckets {
       }
       return Optional.empty();
     }
+  }
+
+  /**
+   * An update is lost and repeated when another one was faster. With many requests at once, the
+   * repeats used up the timeout, which looked like an outage and switched the limit off. So all
+   * threads share one object per bucket, and those that wait are sent to Redis together.
+   */
+  private BucketProxy open(String bucket, BucketConfiguration limit) {
+    return buckets.builder().withOptimization(Optimizations.batching()).build(bucket, () -> limit);
   }
 
   /**
